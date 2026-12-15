@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Q07 Telefon</string>
+    <color name="icon_bg">#2B83D6</color>
+    <style name="Theme.Q07Telefon" parent="android:Theme.DeviceDefault.DayNight" />
+</resources>

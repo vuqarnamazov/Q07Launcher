@@ -54,7 +54,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Q07Launcher
-          path: app/build/outputs/apk/release/*.apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+            telefon/build/outputs/apk/release/*.apk
 
       # OTA serveri tag-ı «build-<versionCode>» kimi oxuyur: tag mütləq APK-nın
       # versionCode-u ilə üst-üstə düşməlidir, run_number ilə yox.

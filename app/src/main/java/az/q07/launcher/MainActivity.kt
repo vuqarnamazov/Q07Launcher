@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
         LauncherPrefs.init(applicationContext)
         DualNetworkManager.init(applicationContext)
         WidgetStore.init(applicationContext)
+        runCatching { az.q07.launcher.data.PhoneLink.init(applicationContext) }
         az.q07.launcher.data.SelfDiag.ensureAccessibility(applicationContext)
         // «Həmişə aktiv» ADB rejimi: launcher hər açılanda yoxlanılır
         runCatching { az.q07.launcher.data.AdbControl.applyAlways(applicationContext) }

@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +97,7 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
     var menu by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var catalog by remember { mutableStateOf(false) }
+    var phone by remember { mutableStateOf(false) }
     var pickSlot by remember { mutableStateOf<Int?>(null) }
 
     CompositionLocalProvider(LocalPanel provides colors) {
@@ -142,8 +144,10 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
             menu = false
             page = PanelPage.HOME; selected = null; editing = true
         },
-        onModules = { menu = false; page = PanelPage.MODULES }, onSettings = { menu = false; settings = true }
+        onModules = { menu = false; page = PanelPage.MODULES }, onSettings = { menu = false; settings = true },
+        onPhone = { menu = false; phone = true }
     )
+    if (phone) PhoneLinkDialog(onClose = { phone = false })
     if (settings) SettingsScreen(onClose = { settings = false })
     if (catalog) {
         val i = pager.currentPage
@@ -306,7 +310,7 @@ private fun EditBar(screen: Int, sel: Placed?, onSelect: (Placed?) -> Unit, onAd
 
 /** Dişli çarx menyusu */
 @Composable
-private fun PanelMenu(onClose: () -> Unit, onEdit: () -> Unit, onModules: () -> Unit, onSettings: () -> Unit) {
+private fun PanelMenu(onClose: () -> Unit, onEdit: () -> Unit, onModules: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit) {
     val context = LocalContext.current
     val speed = rememberCar().speed ?: 0
     val home = rememberHomeController()
@@ -317,6 +321,7 @@ private fun PanelMenu(onClose: () -> Unit, onEdit: () -> Unit, onModules: () -> 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (speed <= 5) item("Vidjetləri redaktə et", onEdit)
+                item("Telefonu qoş (mesajlar)", onPhone)
                 item("Modullar", onModules)
                 item("Sürətli makrolar") { onClose(); context.startActivity(Intent(context, MacroActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 val modes = listOf("auto" to "avto", "dark" to "tünd", "light" to "açıq")
@@ -332,5 +337,38 @@ private fun PanelMenu(onClose: () -> Unit, onEdit: () -> Unit, onModules: () -> 
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Bağla") } }
+    )
+}
+
+/** Telefondakı «Q07 Telefon» köməkçisi üçün kod və vəziyyət */
+@Composable
+internal fun PhoneLinkDialog(onClose: () -> Unit) {
+    val s by az.q07.launcher.data.PhoneLink.state.collectAsState()
+    LaunchedEffect(Unit) { if (az.q07.launcher.data.PhoneLink.state.value.code == null) az.q07.launcher.data.PhoneLink.newCode() }
+    val dim = az.q07.launcher.ui.theme.CarColors.TextSecondary
+    ScaledAlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Telefonu qoş") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Bu kodu telefondakı «Q07 Telefon» proqramına yazın:", fontSize = 19.sp)
+                Text(s.code ?: "…", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = az.q07.launcher.ui.theme.CarColors.Accent)
+                Text("Telefon: " + when {
+                    s.connected > 0 -> "qoşulub"
+                    s.wrongCode -> "kod səhv yazılıb"
+                    s.lastAt > 0 -> "əvvəl qoşulub, indi gözlənilir"
+                    else -> "hələ qoşulmayıb"
+                }, fontSize = 19.sp)
+                Text("Maşının Bluetooth-u: ${s.bluetooth}", fontSize = 17.sp, color = dim)
+                Text("Kodu başqasına göstərməyin. Yeni kod yaradanda əvvəlki telefon ayrılır.", fontSize = 15.sp, color = dim)
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Bağla") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { az.q07.launcher.data.PhoneLink.forget(); onClose() }) { Text("Telefonu ayır") }
+                TextButton(onClick = { az.q07.launcher.data.PhoneLink.newCode() }) { Text("Yeni kod") }
+            }
+        }
     )
 }

@@ -38,7 +38,8 @@ object MessagesRepo {
 
     @Synchronized
     fun reset(list: List<StatusBarNotification>, pm: PackageManager) {
-        _messages.value = emptyList()
+        // telefondan gələnlər bu siyahıya aid deyil — qalsın
+        _messages.value = _messages.value.filter { it.key.startsWith(PhoneLink.PREFIX) }
         _turn.value = null
         list.sortedBy { it.postTime }.forEach { posted(it, pm) }
     }
@@ -64,8 +65,11 @@ object MessagesRepo {
 
     @Synchronized
     internal fun add(m: ChatMessage) {
-        _messages.value = (listOf(m) + _messages.value.filterNot { it.key == m.key }).take(MAX)
+        _messages.value = (listOf(m) + _messages.value.filterNot { it.key == m.key }).sortedByDescending { it.time }.take(MAX)
     }
+
+    @Synchronized
+    fun clearPhone() { _messages.value = _messages.value.filterNot { it.key.startsWith(PhoneLink.PREFIX) } }
 
     @Synchronized
     fun removed(key: String) {
