@@ -65,7 +65,9 @@ fun LauncherScreen(appsVersion: Int, resumeTick: Int = 0) {
             LocalDensity provides Density(base.density * scale, base.fontScale)
         ) {
             // kompakt rejim ləğv edilib
-            if (landscape) {
+            if (landscape && AppSettings.homeStyle == "panel" && !az.q07.launcher.data.SelfDiag.safeMode) {
+                az.q07.launcher.ui.panel.PanelHome(apps)
+            } else if (landscape) {
                 // Sol panel (saat + proqramlar) SABİT qalır; sağ hissə telefon kimi səhifələrlə sürüşür
                 val pageCount = 3
                 val pager = rememberPagerState(pageCount = { pageCount })

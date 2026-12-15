@@ -218,6 +218,19 @@ private fun LookSection() {
         OutlinedButton(onClick = { az.q07.launcher.data.CarLook.setPlate(ctx, plateText) }) { Text("Yadda saxla") }
     }
     Spacer(Modifier.height(16.dp))
+    Label("Əsas ekran", "Panel — vidjetlər və alt zolaq; Kokpit — əvvəlki görünüş")
+    val styles = listOf("panel" to "Panel", "cockpit" to "Kokpit")
+    Chips(styles.map { it.second }, styles.indexOfFirst { it.first == AppSettings.homeStyle }) { i ->
+        AppSettings.update { homeStyle = styles[i].first }
+    }
+    if (AppSettings.homeStyle == "panel") {
+        Label("Panelin rəngi", "Avto — günəşin doğuşu və batışına görə")
+        val pm = listOf("auto" to "Avto", "dark" to "Tünd", "light" to "Açıq")
+        Chips(pm.map { it.second }, pm.indexOfFirst { it.first == AppSettings.panelMode }) { i ->
+            AppSettings.update { panelMode = pm[i].first }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
     Label("Mövzu", "Launcher-in bütün rəngləri dəyişir")
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         az.q07.launcher.ui.theme.LauncherTheme.entries.forEach { t ->

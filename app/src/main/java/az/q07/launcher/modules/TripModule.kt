@@ -48,15 +48,16 @@ object TripModule : LauncherModule {
     override val icon: ImageVector = Icons.Filled.Explore
     override val accent: Color = CarColors.Green
 
-    private var speedKmh by mutableDoubleStateOf(0.0)
-    private var bearing by mutableStateOf<Float?>(null)
+    internal var speedKmh by mutableDoubleStateOf(0.0)
+    internal var bearing by mutableStateOf<Float?>(null)
     private var altitude by mutableStateOf<Double?>(null)
-    private var tripMeters by mutableDoubleStateOf(0.0)
-    private var tripStart by mutableStateOf(System.currentTimeMillis())
+    internal var tripMeters by mutableDoubleStateOf(0.0)
+    internal var tripStart by mutableStateOf(System.currentTimeMillis())
     private var maxKmh by mutableDoubleStateOf(0.0)
-    private var hasFix by mutableStateOf(false)
+    internal var hasFix by mutableStateOf(false)
     private var users by mutableIntStateOf(0)
-    private var last: Location? = null
+    internal var last by mutableStateOf<Location?>(null)
+        private set
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(loc: Location) {
@@ -79,12 +80,12 @@ object TripModule : LauncherModule {
         override fun onProviderDisabled(provider: String) { hasFix = false }
     }
 
-    private fun hasPermission(c: Context) =
+    internal fun hasPermission(c: Context) =
         ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission")
-    private fun start(c: Context) {
+    internal fun start(c: Context) {
         if (!hasPermission(c)) return
         val lm = c.getSystemService(LocationManager::class.java)
         runCatching {
@@ -103,7 +104,7 @@ object TripModule : LauncherModule {
     }
 
     @Composable
-    private fun Tracking() {
+    internal fun Tracking() {
         val context = LocalContext.current.applicationContext
         DisposableEffect(Unit) {
             users++

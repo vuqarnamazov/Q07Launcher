@@ -51,6 +51,11 @@ object AppSettings {
     var middleTabs by mutableStateOf(true)          // orta panel: tablar (true) və ya siyahı
     var selectedTab by mutableStateOf("car")
 
+    // Əsas ekranın quruluşu: "panel" (vidjetlər + alt zolaq) və ya "cockpit" (əvvəlki görünüş)
+    var homeStyle by mutableStateOf("panel")
+    var panelMode by mutableStateOf("auto")         // auto (günəşə görə) | dark | light
+    var panelPrivacy by mutableStateOf(false)       // mesaj mətnlərini gizlət
+
     // Çoxpəncərə: kompakt rejimdə launcher solda dar panel olur, tətbiqlər sağda pəncərədə açılır
     var compactMode by mutableStateOf(false)
 
@@ -101,6 +106,9 @@ object AppSettings {
             middleTabs = getBoolean("middleTabs", true)
             selectedTab = getString("tab", "car")!!
             compactMode = getBoolean("compact", false)
+            homeStyle = getString("homeStyle", "panel")!!
+            panelMode = getString("panelMode", "auto")!!
+            panelPrivacy = getBoolean("panelPrivacy", false)
         }
     }
 
@@ -133,6 +141,9 @@ object AppSettings {
             .putBoolean("middleTabs", middleTabs)
             .putString("tab", selectedTab)
             .putBoolean("compact", compactMode)
+            .putString("homeStyle", homeStyle)
+            .putString("panelMode", panelMode)
+            .putBoolean("panelPrivacy", panelPrivacy)
             .apply()
     }
 }
