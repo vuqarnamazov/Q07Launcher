@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var box: LinearLayout
     private lateinit var st: Settings
     private lateinit var statusView: TextView
+    private lateinit var journal: TextView
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(b: Bundle?) {
@@ -37,7 +38,11 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(box); fitsSystemWindows = true })
     }
 
-    override fun onResume() { super.onResume(); draw(); Sender.onStatus = { runOnUiThread { statusView.text = Sender.status } } }
+    override fun onResume() {
+        super.onResume(); Listener.wake(this); draw()
+        Sender.onStatus = { runOnUiThread { statusView.text = Sender.status; journal.text = Journal.text() } }
+        box.postDelayed({ if (!isFinishing && Sender.onStatus != null) draw() }, 2000)      // xidmət qoşulubsa, ✓ görünsün
+    }
     override fun onPause() { Sender.onStatus = null; super.onPause() }
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) { super.onRequestPermissionsResult(r, p, g); draw() }
 
@@ -74,10 +79,11 @@ class MainActivity : Activity() {
 
         step(2, "Maşındakı kodu yazın", st.code != null, "Maşında: dişli çarx → «Telefonu qoş (mesajlar)».", if (st.code == null) "Kodu yaz" else "Kodu dəyiş", ::askCode)
 
-        val access = android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty().contains("$packageName/")
-        step(3, "Bildirişlərə giriş", access,
-            if (access) "Verilib." else "Siyahıda «Q07 Telefon» yandırın. Açar bozdursa: aşağıdakı «Proqram haqqında» → sağ yuxarıda ⋮ → «Məhdudlaşdırılmış parametrlərə icazə ver», sonra qayıdıb yenidən sınayın.",
-            if (access) null else "Aç") { open(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        val access = Listener.allowed(this)
+        val works = access && Listener.instance != null
+        step(3, "Bildirişlərə giriş", works,
+            if (works) "Verilib və işləyir." else if (access) "İcazə var, amma telefon xidməti işə salmayıb, ona görə mesajlar tutulmur. «Aç» düyməsini basın, «Q07 Telefon»u söndürüb yenidən yandırın." else "Siyahıda «Q07 Telefon» yandırın. Açar bozdursa: aşağıdakı «Proqram haqqında» → sağ yuxarıda ⋮ → «Məhdudlaşdırılmış parametrlərə icazə ver», sonra qayıdıb yenidən sınayın.",
+            if (works) null else "Aç") { open(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
 
         val free = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         step(4, "Batareya məhdudiyyəti", free, if (free) "Götürülüb." else "Telefon proqramı yuxuya verməsin.", if (free) null else "Götür") {
@@ -92,6 +98,7 @@ class MainActivity : Activity() {
 
         box.addView(text("Yoxlama", 18f, true).apply { setPadding(0, dp(24), 0, 0) })
         statusView = text(Sender.status); box.addView(statusView)
+        box.addView(text("Son bildirişlər (seçilmiş proqramlar):", 14f)); journal = text(Journal.text(), 14f); box.addView(journal)
         button("Maşına sınaq mesajı göndər") {
             Sender.test(this, LinkEvent.Message("sinaq", packageName, "Q07 Telefon", "Sınaq", "Salam! Telefon maşına qoşuldu.", System.currentTimeMillis()))
         }

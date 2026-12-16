@@ -2,7 +2,6 @@ package az.q07.telefon
 
 import android.app.Notification
 import android.app.PendingIntent
-import android.app.Person
 import android.app.RemoteInput
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
@@ -45,17 +44,18 @@ class Listener : NotificationListenerService() {
         if (title.isEmpty() && text.isEmpty()) return null
         val action = replyAction(n)
         if (action != null) synchronized(replies) { replies[s.key] = action }
-        if (lastIsMine(n)) return null      // öz cavabımız yeni mesaj kimi qayıtmasın
+        if (text.isNotEmpty() && mine[s.key] == text) return null      // öz cavabımız yeni mesaj kimi qayıtmasın
         val label = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(s.packageName, 0)).toString() }.getOrDefault(s.packageName)
         val safe = if (SecretFilter.looksSecret("$title $text")) "Təsdiq kodu gəldi. Telefonda baxın" else text
         return LinkEvent.Message(s.key, s.packageName, label, title, safe, s.postTime, action != null)
     }
 
     override fun onNotificationPosted(s: StatusBarNotification?) {
-        val m = runCatching { s?.let(::convert) }.getOrNull() ?: return
+        if (s == null || s.packageName !in Settings(this).apps) return
+        val m = try { convert(s) } catch (e: Exception) { Journal.add(s.packageName, "oxunmadı: ${e.javaClass.simpleName}"); return } ?: return
         val mark = m.sender + "\n" + m.text
         if (synchronized(sent) { sent.put(m.key, mark) } == mark) return       // eyni mətn təkrar yenilənir
-        Sender.send(this, m)
+        Sender.send(this, m) { ok -> Journal.add(m.app, if (ok) "maşına çatdı" else "maşına getmədi") }
     }
 
     override fun onNotificationRemoved(s: StatusBarNotification?) {
@@ -68,13 +68,8 @@ class Listener : NotificationListenerService() {
             a.actionIntent != null && a.remoteInputs.orEmpty().any { it.allowFreeFormInput }
         }
 
-    @Suppress("DEPRECATION")
-    private fun lastIsMine(n: Notification): Boolean {
-        val last = n.extras.getParcelableArray(Notification.EXTRA_MESSAGES)?.lastOrNull() as? Bundle ?: return false
-        val from = last.getParcelable<Person>("sender_person") ?: return last.getCharSequence("sender") == null
-        val me = n.extras.getParcelable<Person>(Notification.EXTRA_MESSAGING_PERSON) ?: return false
-        return if (me.key != null || from.key != null) me.key == from.key else me.name?.toString() == from.name?.toString()
-    }
+    /** Maşından göndərdiyimiz son cavab: WhatsApp onu həmin bildirişdə yeniləyib geri göstərir */
+    private val mine = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** Maşından gələn cavabı həmin proqramın öz «Cavabla» düyməsi ilə göndərir. Uğurludursa boş sətir qaytarır. */
     fun reply(key: String, text: String): String {
@@ -86,6 +81,7 @@ class Listener : NotificationListenerService() {
             val i = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             RemoteInput.addResultsToIntent(inputs, i, values)
             RemoteInput.setResultsSource(i, RemoteInput.SOURCE_FREE_FORM_INPUT)
+            mine[key] = text
             a.actionIntent.send(this, 0, i)
             ""
         } catch (_: PendingIntent.CanceledException) {
@@ -101,7 +97,24 @@ class Listener : NotificationListenerService() {
         }.takeLast(20)
     }.getOrDefault(emptyList())
 
-    companion object { @Volatile var instance: Listener? = null; private set }
+    companion object {
+        @Volatile var instance: Listener? = null; private set
+
+        fun allowed(c: Context) = android.provider.Settings.Secure.getString(c.contentResolver, "enabled_notification_listeners").orEmpty().contains("${c.packageName}/")
+
+        /** Proqram yenilənəndən sonra telefon xidməti çox vaxt özü qoşmur: yenidən istənir */
+        fun wake(c: Context) { if (instance == null && allowed(c)) runCatching { requestRebind(ComponentName(c, Listener::class.java)) } }
+    }
+}
+
+/** Son hadisələr: yalnız proqramın adı, saat və nəticə. Adam və mətn yazılmır, proqram bağlananda silinir. */
+object Journal {
+    private val list = ArrayDeque<String>()
+    @Synchronized fun add(app: String, result: String) {
+        list.addFirst(java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date()) + "  $app: $result")
+        while (list.size > 8) list.removeLast()
+    }
+    @Synchronized fun text() = if (list.isEmpty()) "Hələ bildiriş tutulmayıb" else list.joinToString("\n")
 }
 
 /** Seçilmiş maşın Bluetooth-a qoşulanda / ayrılanda */
@@ -111,6 +124,7 @@ class CarReceiver : BroadcastReceiver() {
         if (i.action != BluetoothDevice.ACTION_ACL_CONNECTED && i.action != BluetoothDevice.ACTION_ACL_DISCONNECTED) return
         val d: BluetoothDevice = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) ?: return
         if (d.address != Settings(c).car) return
+        Listener.wake(c)
         if (i.action == BluetoothDevice.ACTION_ACL_CONNECTED) Sender.carArrived(c)
         else Sender.disconnect()
     }

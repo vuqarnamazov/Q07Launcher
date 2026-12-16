@@ -104,7 +104,7 @@ object WindowLauncher {
      * Tətbiqin köhnə tam ekran tapşırığı varsa, sistem bounds-u nəzərə almır.
      * Gizli setLaunchWindowingMode(FREEFORM=5) ilə pəncərə rejimi məcbur edilir.
      */
-    private fun forceFreeform(opts: ActivityOptions) {
+    internal fun forceFreeform(opts: ActivityOptions) {
         runCatching {
             org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
                 ActivityOptions::class.java, opts, "setLaunchWindowingMode", 5

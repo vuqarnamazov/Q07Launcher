@@ -42,6 +42,7 @@ object SidePanel {
 
     /** Launcher-dən açılmış tətbiq hazırda sağda freeform pəncərədə görünürmü */
     fun freeformOnTop(service: DriveModeService): Boolean = runCatching {
+        if (WazeEmbed.shown) return false       // Waze vidjetin yerindədir, launcher özü görünür
         val r = android.graphics.Rect()
         service.windows.any { w ->
             if (w.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) return@any false
@@ -52,6 +53,7 @@ object SidePanel {
     }.getOrDefault(false)
 
     fun onForeground(service: DriveModeService, pkg: String) {
+        if (WazeEmbed.shown) { hide(service); return }
         if (pkg != "com.android.systemui" && !pkg.startsWith("com.incall.apps.hmi")) lastPkg = pkg
         when {
             // freeform açılanda launcher-in özünün də hadisəsi gəlir — pəncərə hələ sağdadırsa panel qalır

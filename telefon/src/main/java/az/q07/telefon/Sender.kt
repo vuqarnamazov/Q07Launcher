@@ -69,7 +69,10 @@ object Sender {
     private fun near(d: BluetoothDevice): Boolean =
         runCatching { BluetoothDevice::class.java.getMethod("isConnected").invoke(d) as Boolean }.getOrDefault(true)
 
-    fun send(c: Context, e: LinkEvent) { val a = c.applicationContext; work.execute { runCatching { deliver(a, e, false) } } }
+    fun send(c: Context, e: LinkEvent, done: (Boolean) -> Unit = {}) {
+        val a = c.applicationContext
+        work.execute { val ok = runCatching { deliver(a, e, false) }.getOrDefault(false); done(ok); onStatus?.invoke() }
+    }
 
     /** Düymə ilə sınaq: maşın uzaqda görünsə belə cəhd edir */
     fun test(c: Context, e: LinkEvent) { val a = c.applicationContext; work.execute { drop(); say("Qoşulur…"); runCatching { deliver(a, e, true) } } }
