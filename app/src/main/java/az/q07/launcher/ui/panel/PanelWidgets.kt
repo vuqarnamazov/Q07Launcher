@@ -70,8 +70,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,7 +95,6 @@ import az.q07.launcher.data.RecentApps
 import az.q07.launcher.data.VehicleControl
 import az.q07.launcher.data.VehicleQuickControlHelper
 import az.q07.launcher.data.VehicleTelemetryReader
-import az.q07.launcher.data.WazeEmbed
 import az.q07.launcher.data.WeatherRepo
 import az.q07.launcher.modules.TripModule
 import kotlinx.coroutines.delay
@@ -172,16 +169,7 @@ private fun MapWidget(p: Placed) {
         if (it) TripModule.start(context.applicationContext)
     }
     TripModule.Tracking()
-    val activity = context as? android.app.Activity
-    val waze = p.w >= 3 && activity != null
-    val strip = 64.dp
-    Column(Modifier.fillMaxSize()) {
-    Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { c ->
-        val b = c.boundsInWindow()
-        val loc = IntArray(2)
-        activity?.window?.decorView?.getLocationOnScreen(loc)
-        if (waze && b.width > 0) WazeEmbed.area = android.graphics.Rect(b.left.toInt() + loc[0], b.top.toInt() + loc[1], b.right.toInt() + loc[0], b.bottom.toInt() + loc[1])
-    }) {
+    Box(Modifier.fillMaxSize()) {
         PanelMap(map, Modifier.fillMaxSize())
         Column(
             Modifier.align(Alignment.TopEnd).padding(12.dp).clip(RoundedCornerShape(30.dp)).background(c.glass).padding(6.dp),
@@ -197,24 +185,12 @@ private fun MapWidget(p: Placed) {
         }
         if (p.w >= 3) Row(
             Modifier.align(Alignment.BottomEnd).padding(12.dp).height(56.dp).clip(RoundedCornerShape(28.dp))
-                .background(c.accent).clickable { if (waze && WazeEmbed.installed(context)) WazeEmbed.want() else QuickActions.openNavigation(context) }.padding(horizontal = 24.dp),
+                .background(c.accent).clickable { QuickActions.openNavigation(context) }.padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(Icons.Filled.Navigation, null, tint = c.onAccent, modifier = Modifier.size(24.dp))
             PanelText("Marşrut", 20.sp, c.onAccent, weight = FontWeight.SemiBold)
         }
-    }
-    // Waze açıq olanda vidjetin altında idarə zolağı qalır
-    if (waze && WazeEmbed.wanted) Row(Modifier.fillMaxWidth().height(strip).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf<Pair<String, () -> Unit>>(
-            "Waze-i bağla" to { WazeEmbed.close(activity!!) },
-            "Tam ekran" to { WazeEmbed.fullScreen(activity!!) }
-        ).forEach { (t, f) ->
-            Box(Modifier.weight(1f).fillMaxHeight().clip(innerShape).background(c.inner).clickable(onClick = f), contentAlignment = Alignment.Center) {
-                PanelText(t, 18.sp, weight = FontWeight.Medium)
-            }
-        }
-    }
     }
 }
 

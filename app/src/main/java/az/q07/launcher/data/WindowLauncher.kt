@@ -74,6 +74,27 @@ object WindowLauncher {
         }
     }
 
+    /**
+     * 1.90 launcher-in özünü də pəncərə siyahısına salmışdı: sistem onu ekranın sağ hissəsinə sıxır.
+     * (Siyahıdakı proqramın ölçüsünü sistem özü qoyur — 664,112-2528,1408; verilən çərçivə nəzərə alınmır.)
+     * Siyahıdan çıxarır və launcher pəncərədə qalıbsa tam ekranda yenidən açır.
+     */
+    fun restoreSelf(a: android.app.Activity) {
+        if (!a.isInMultiWindowMode) return
+        runCatching {
+            val wms = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(Class.forName("android.view.WindowManagerGlobal"), null, "getWindowManagerService")
+            org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                Class.forName("android.view.IWindowManager"), wms, "setApplicationFullScreenForRuntime", a.packageName, false
+            )
+        }.onFailure { android.util.Log.w("Q07WIN", "siyahıdan çıxmadı: $it") }
+        val p = a.getSharedPreferences("q07_window", Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - p.getLong("restored", 0) < 60_000) return      // dövrəyə düşməsin
+        p.edit().putLong("restored", System.currentTimeMillis()).commit()
+        val app = a.applicationContext
+        a.finishAndRemoveTask()
+        app.startActivity(Intent(app, az.q07.launcher.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     /** Son pəncərə açılışı — bu zaman sistem zavod launcher-ini arxaya özü gətirir, HomeGuard toxunmamalıdır */
     @Volatile var lastLaunchAt = 0L
 
@@ -104,7 +125,7 @@ object WindowLauncher {
      * Tətbiqin köhnə tam ekran tapşırığı varsa, sistem bounds-u nəzərə almır.
      * Gizli setLaunchWindowingMode(FREEFORM=5) ilə pəncərə rejimi məcbur edilir.
      */
-    internal fun forceFreeform(opts: ActivityOptions) {
+    private fun forceFreeform(opts: ActivityOptions) {
         runCatching {
             org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
                 ActivityOptions::class.java, opts, "setLaunchWindowingMode", 5

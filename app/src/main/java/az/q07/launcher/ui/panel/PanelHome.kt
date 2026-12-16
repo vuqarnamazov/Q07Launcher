@@ -71,7 +71,6 @@ import az.q07.launcher.data.LauncherPrefs
 import az.q07.launcher.data.PhoneApp
 import az.q07.launcher.data.PhoneApps
 import az.q07.launcher.data.QuickActions
-import az.q07.launcher.data.WazeEmbed
 import az.q07.launcher.data.rememberHomeController
 import az.q07.launcher.ui.AppPickerDialog
 import az.q07.launcher.ui.AppsPanel
@@ -120,20 +119,6 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
         }
         LaunchedEffect(moving) { if (moving) { editing = false; catalog = false } }
         LaunchedEffect(pager.currentPage) { if (!startEditing) selected = null }
-        // Waze xəritə vidjetinin yerində: menyu, dialoq və başqa səhifə açılanda launcher önə keçir
-        val activity = context as? android.app.Activity
-        val covered = menu || settings || catalog || phone || pickSlot != null || editing || page != PanelPage.HOME ||
-            pager.isScrollInProgress || PanelStore.screens[pager.currentPage].none { it.type == PanelWidget.MAP && it.w >= 3 }
-        var resumes by remember { mutableIntStateOf(0) }
-        val owner = activity as? androidx.lifecycle.LifecycleOwner
-        androidx.compose.runtime.DisposableEffect(owner) {
-            val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumes++ }
-            owner?.lifecycle?.addObserver(o)
-            onDispose { owner?.lifecycle?.removeObserver(o) }
-        }
-        LaunchedEffect(WazeEmbed.wanted, covered, resumes) {
-            if (activity != null && WazeEmbed.wanted) { kotlinx.coroutines.delay(250); WazeEmbed.sync(activity, covered) }
-        }
         BackHandler(enabled = editing || page != PanelPage.HOME) { if (editing) editing = false else page = PanelPage.HOME }
 
         Column(
@@ -162,11 +147,6 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
                 },
                 onMenu = { menu = true }, onPick = { pickSlot = it },
                 phoneApps = phoneApps, phonePkg = phonePkg,
-                onWaze = {
-                    val i = PanelStore.screens.indexOfFirst { s -> s.any { it.type == PanelWidget.MAP && it.w >= 3 } }
-                    if (i >= 0) { page = PanelPage.HOME; scope.launch { pager.scrollToPage(i); WazeEmbed.want() } }
-                    i >= 0
-                },
                 onPhoneApp = { p ->
                     if (page == PanelPage.PHONE && phonePkg == p) page = PanelPage.HOME
                     else { phonePkg = p; phoneThread = null; page = PanelPage.PHONE }
@@ -290,7 +270,7 @@ private fun RowScope.DockItem(label: String, active: Boolean = false, onLong: ((
 private fun Dock(
     apps: List<AppEntry>?, page: PanelPage, screen: Int,
     onHome: () -> Unit, onApps: () -> Unit, onScreens: () -> Unit, onMenu: () -> Unit, onPick: (Int) -> Unit,
-    phoneApps: List<PhoneApp>, phonePkg: String, onPhoneApp: (String) -> Unit, onWaze: () -> Boolean
+    phoneApps: List<PhoneApp>, phonePkg: String, onPhoneApp: (String) -> Unit
 ) {
     val c = LocalPanel.current
     val threads by PhoneApps.threads.collectAsState()
@@ -317,10 +297,7 @@ private fun Dock(
             }
             val app = byKey[slot]
             DockItem(app?.let { LauncherPrefs.displayLabel(it.key, it.label) } ?: LauncherPrefs.slotNames[i],
-                onLong = { onPick(i) }, onClick = {
-                    if (app == null) onPick(i)
-                    else if (app.packageName != WazeEmbed.WAZE || !onWaze()) AppRepository.launch(context, app)
-                }) {
+                onLong = { onPick(i) }, onClick = { if (app != null) AppRepository.launch(context, app) else onPick(i) }) {
                 if (app != null) Image(app.icon, null, Modifier.size(42.dp).clip(RoundedCornerShape(11.dp)))
                 else Icon(Icons.Filled.Add, null, tint = c.dim, modifier = Modifier.size(38.dp))
             }

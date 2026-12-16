@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
             this, packageReceiver, filter, ContextCompat.RECEIVER_EXPORTED
         )
 
+        az.q07.launcher.data.WindowLauncher.restoreSelf(this)
         // Cihaz kodu jurnala — sahib adb ilə oxuyub aktivasiya kodu yarada bilsin
         az.q07.launcher.data.LicenseManager.logDeviceCode(applicationContext)
 
