@@ -8,12 +8,14 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import az.q07.link.LinkEvent
 import az.q07.link.LinkProtocol
+import az.q07.link.LinkReply
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.Closeable
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ServerSocket
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.AEADBadTagException
 import kotlin.concurrent.thread
@@ -40,12 +42,21 @@ object PhoneLink {
     private val generation = AtomicInteger()
     private val open = java.util.Collections.synchronizedSet(mutableSetOf<Closeable>())
     private var nsd: NsdManager.RegistrationListener? = null
+    /** Cavab qəbul edən telefonun açıq bağlantısı */
+    @Volatile private var session: LinkProtocol.Session? = null
+    private val sender = Executors.newSingleThreadExecutor { Thread(it, "q07-link-reply").apply { isDaemon = true } }
+
+    /** Cavabı telefona ötürür; bağlantı yoxdursa və ya qırılıbsa [failed] çağırılır */
+    fun reply(r: LinkReply, failed: () -> Unit) {
+        sender.execute { if (runCatching { session!!.reply(r) }.isFailure) failed() }
+    }
 
     @Synchronized
     fun init(context: Context) {
         if (::prefs.isInitialized) return
         app = context.applicationContext
         prefs = app.getSharedPreferences("q07_phone_link", Context.MODE_PRIVATE)
+        PhoneApps.init(app)
         restart()
     }
 
@@ -53,6 +64,8 @@ object PhoneLink {
     @Synchronized
     fun newCode() {
         prefs.edit().putString("code", LinkProtocol.newCode()).apply()
+        MessagesRepo.clearPhone()
+        PhoneApps.clear(forgetApps = false)
         restart()
     }
 
@@ -60,6 +73,7 @@ object PhoneLink {
     fun forget() {
         prefs.edit().remove("code").apply()
         MessagesRepo.clearPhone()
+        PhoneApps.clear(forgetApps = true)
         restart()
     }
 
@@ -147,14 +161,21 @@ object PhoneLink {
         open += s
         thread(name = "q07-link-client", isDaemon = true) {
             var counted = false
+            var mine: LinkProtocol.Session? = null
             try {
-                LinkProtocol.serve(i, o, key) { e ->
+                LinkProtocol.serve(i, o, key) { e, ses ->
                     if (!alive(gen)) throw java.io.IOException("dayandırıldı")
                     if (!counted) { counted = true; update { it.copy(connected = it.connected + 1, wrongCode = false) } }
                     update { it.copy(lastAt = System.currentTimeMillis()) }
                     when (e) {
-                        is LinkEvent.Message -> MessagesRepo.add(ChatMessage(PREFIX + e.key, e.pkg, e.app, e.sender, e.text, e.time))
-                        is LinkEvent.Removed -> MessagesRepo.removed(PREFIX + e.key)
+                        is LinkEvent.Message -> {
+                            PhoneApps.received(e)
+                            MessagesRepo.add(ChatMessage(PREFIX + e.key, e.pkg, e.app, e.sender, e.text, e.time))
+                        }
+                        is LinkEvent.Removed -> PhoneApps.read(e.key)
+                        is LinkEvent.Hello -> { mine = ses; session = ses; PhoneApps.hello(e.pkgs) }
+                        is LinkEvent.App -> PhoneApps.app(e)
+                        is LinkEvent.ReplyResult -> PhoneApps.result(e)
                         LinkEvent.Ping -> Unit
                     }
                 }
@@ -164,6 +185,7 @@ object PhoneLink {
             } finally {
                 runCatching { s.close() }
                 open -= s
+                if (mine != null && session === mine) session = null
                 if (counted && alive(gen)) update { it.copy(connected = (it.connected - 1).coerceAtLeast(0)) }
             }
         }

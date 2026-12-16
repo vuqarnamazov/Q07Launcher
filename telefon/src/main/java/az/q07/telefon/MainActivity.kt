@@ -57,7 +57,7 @@ class MainActivity : Activity() {
     private fun draw() {
         box.removeAllViews()
         box.addView(text("Q07 Telefon", 26f, true))
-        box.addView(text("Telefona gələn mesajları maşındakı Q07 Launcher-də göstərir. Ekran sönülü ola bilər."))
+        box.addView(text("Telefona gələn mesajları maşındakı Q07 Launcher-də göstərir və oradan yazdığınız cavabı göndərir. Ekran sönülü ola bilər."))
 
         val bt = Sender.canBluetooth(this)
         val devices = if (bt) runCatching { Sender.adapter(this)?.bondedDevices.orEmpty().toList() }.getOrDefault(emptyList()) else emptyList()
@@ -135,6 +135,6 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Maşına göndərilsin")
             .setMultiChoiceItems(sorted.map { it.second }.toTypedArray(), BooleanArray(sorted.size) { sorted[it].first in chosen }) { _, i, on ->
                 if (on) chosen += sorted[i].first else chosen -= sorted[i].first
-            }.setPositiveButton("Yadda saxla") { _, _ -> st.apps = chosen }.setNegativeButton("Ləğv et", null).show()
+            }.setPositiveButton("Yadda saxla") { _, _ -> st.apps = chosen; Sender.disconnect(); Sender.carArrived(this) }.setNegativeButton("Ləğv et", null).show()
     }
 }

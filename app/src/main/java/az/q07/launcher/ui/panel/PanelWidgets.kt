@@ -88,6 +88,7 @@ import az.q07.launcher.data.LauncherPrefs
 import az.q07.launcher.data.MediaRepo
 import az.q07.launcher.data.MessagesRepo
 import az.q07.launcher.data.ObdMonitor
+import az.q07.launcher.data.PhoneApps
 import az.q07.launcher.data.PhoneLink
 import az.q07.launcher.data.QuickActions
 import az.q07.launcher.data.RecentApps
@@ -465,20 +466,13 @@ private fun MessagesWidget(p: Placed) {
     val allowed = remember { MediaRepo.hasPermission(context) }
     val hide = AppSettings.panelPrivacy
     val phone by PhoneLink.state.collectAsState()
-    var reading by remember { mutableStateOf<ChatMessage?>(null) }
     fun open(m: ChatMessage) {
-        // telefondan gələn mesajın proqramı maşında yoxdur — mətn burada açılır
-        if (m.key.startsWith(PhoneLink.PREFIX)) { reading = m; return }
+        // telefondan gələn mesajın proqramı maşında yoxdur — yazışma launcher-də açılır
+        if (m.key.startsWith(PhoneLink.PREFIX)) {
+            PhoneApps.openRequest.value = PhoneApps.threads.value.firstOrNull { PhoneLink.PREFIX + it.key == m.key }
+            return
+        }
         if (runCatching { m.open!!.send() }.isFailure) QuickActions.launchPackage(context, m.pkg)
-    }
-    reading?.let { m ->
-        az.q07.launcher.ui.ScaledAlertDialog(
-            onDismissRequest = { reading = null },
-            title = { Text(m.sender.ifBlank { m.app }) },
-            text = { Text(m.text, fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = { TextButton(onClick = { reading = null }) { Text("Bağla") } },
-            dismissButton = { TextButton(onClick = { MessagesRepo.removed(m.key); reading = null }) { Text("Siyahıdan sil") } }
-        )
     }
     Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 10.dp, top = 4.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -67,6 +68,8 @@ import az.q07.launcher.data.AppEntry
 import az.q07.launcher.data.AppRepository
 import az.q07.launcher.data.AppSettings
 import az.q07.launcher.data.LauncherPrefs
+import az.q07.launcher.data.PhoneApp
+import az.q07.launcher.data.PhoneApps
 import az.q07.launcher.data.QuickActions
 import az.q07.launcher.data.rememberHomeController
 import az.q07.launcher.ui.AppPickerDialog
@@ -78,7 +81,7 @@ import az.q07.launcher.ui.SettingsScreen
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-internal enum class PanelPage { HOME, APPS, MODULES }
+internal enum class PanelPage { HOME, APPS, MODULES, PHONE }
 
 private val screenNames = listOf("Yol", "Sürüş", "Media")
 
@@ -99,6 +102,13 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
     var catalog by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf(false) }
     var pickSlot by remember { mutableStateOf<Int?>(null) }
+    var phonePkg by remember { mutableStateOf("") }
+    var phoneThread by remember { mutableStateOf<String?>(null) }
+    val phoneApps by PhoneApps.apps.collectAsState()
+    val request = PhoneApps.openRequest.value
+    LaunchedEffect(request) {
+        if (request != null) { phonePkg = request.pkg; phoneThread = request.key; editing = false; page = PanelPage.PHONE; PhoneApps.openRequest.value = null }
+    }
 
     CompositionLocalProvider(LocalPanel provides colors) {
         // Redaktə yalnız dayanacaqda: yola düşəndə özü bağlanır
@@ -122,6 +132,7 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
                     }
                     PanelPage.APPS -> AppsPanel(apps, columns = AppSettings.gridColumns + 2, Modifier.fillMaxSize())
                     PanelPage.MODULES -> ModulesPanel(Modifier.fillMaxSize())
+                    PanelPage.PHONE -> PhoneChats(phonePkg, phoneThread, onThread = { phoneThread = it }, onClose = { page = PanelPage.HOME })
                 }
             }
             if (editing) EditBar(pager.currentPage, selected, onSelect = { selected = it }, onAdd = { catalog = true },
@@ -134,7 +145,12 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
                     if (page != PanelPage.HOME) page = PanelPage.HOME
                     else scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % PanelGrid.SCREENS) }
                 },
-                onMenu = { menu = true }, onPick = { pickSlot = it }
+                onMenu = { menu = true }, onPick = { pickSlot = it },
+                phoneApps = phoneApps, phonePkg = phonePkg,
+                onPhoneApp = { p ->
+                    if (page == PanelPage.PHONE && phonePkg == p) page = PanelPage.HOME
+                    else { phonePkg = p; phoneThread = null; page = PanelPage.PHONE }
+                }
             )
         }
     }
@@ -173,7 +189,8 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
     pickSlot?.let { s ->
         AppPickerDialog("${LauncherPrefs.slotNames[s]} üçün proqram seçin", apps.orEmpty().filterNot { LauncherPrefs.isHidden(it.key) },
             onPick = { LauncherPrefs.setDockSlot(s, it.component); pickSlot = null },
-            onClear = { LauncherPrefs.setDockSlot(s, null); pickSlot = null }, onDismiss = { pickSlot = null })
+            onClear = { LauncherPrefs.setDockSlot(s, null); pickSlot = null }, onDismiss = { pickSlot = null },
+            phoneApps = phoneApps, onPickPhone = { LauncherPrefs.setDockPhone(s, it.pkg); pickSlot = null })
     }
 }
 
@@ -252,15 +269,33 @@ private fun RowScope.DockItem(label: String, active: Boolean = false, onLong: ((
 @Composable
 private fun Dock(
     apps: List<AppEntry>?, page: PanelPage, screen: Int,
-    onHome: () -> Unit, onApps: () -> Unit, onScreens: () -> Unit, onMenu: () -> Unit, onPick: (Int) -> Unit
+    onHome: () -> Unit, onApps: () -> Unit, onScreens: () -> Unit, onMenu: () -> Unit, onPick: (Int) -> Unit,
+    phoneApps: List<PhoneApp>, phonePkg: String, onPhoneApp: (String) -> Unit
 ) {
     val c = LocalPanel.current
+    val threads by PhoneApps.threads.collectAsState()
     val context = LocalContext.current
     val byKey = remember(apps) { apps.orEmpty().associateBy { it.key } }
     Row(Modifier.fillMaxWidth().height(96.dp).glass(c).padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DockItem("Əsas", page == PanelPage.HOME, onClick = onHome) { Icon(Icons.Filled.Home, null, tint = if (page == PanelPage.HOME) c.accent else c.text, modifier = Modifier.size(38.dp)) }
         repeat(AppSettings.dockSlotCount.coerceIn(3, LauncherPrefs.DOCK_SLOTS)) { i ->
-            val app = byKey[LauncherPrefs.dockSlots.getOrElse(i) { "" }]
+            val slot = LauncherPrefs.dockSlots.getOrElse(i) { "" }
+            val pkg = PhoneApps.pkgOf(slot)
+            if (pkg != null) {
+                val a = phoneApps.firstOrNull { it.pkg == pkg }
+                val unread = threads.filter { it.pkg == pkg }.sumOf { it.unread }
+                DockItem(a?.label ?: LauncherPrefs.slotNames[i], page == PanelPage.PHONE && phonePkg == pkg, onLong = { onPick(i) }, onClick = { onPhoneApp(pkg) }) {
+                    Box {
+                        if (a?.icon != null) Image(a.icon, null, Modifier.size(42.dp).clip(RoundedCornerShape(11.dp)))
+                        else Icon(Icons.Filled.PhoneAndroid, null, tint = c.dim, modifier = Modifier.size(38.dp))
+                        if (unread > 0) Box(Modifier.align(Alignment.TopEnd).offset(12.dp, (-6).dp).size(26.dp).clip(CircleShape).background(Color(0xFFD32F2F)), contentAlignment = Alignment.Center) {
+                            PanelText(if (unread > 9) "9+" else "$unread", 14.sp, Color.White, weight = FontWeight.Bold)
+                        }
+                    }
+                }
+                return@repeat
+            }
+            val app = byKey[slot]
             DockItem(app?.let { LauncherPrefs.displayLabel(it.key, it.label) } ?: LauncherPrefs.slotNames[i],
                 onLong = { onPick(i) }, onClick = { if (app != null) AppRepository.launch(context, app) else onPick(i) }) {
                 if (app != null) Image(app.icon, null, Modifier.size(42.dp).clip(RoundedCornerShape(11.dp)))
@@ -314,7 +349,7 @@ private fun PanelMenu(onClose: () -> Unit, onEdit: () -> Unit, onModules: () -> 
     val context = LocalContext.current
     val speed = rememberCar().speed ?: 0
     val home = rememberHomeController()
-    @Composable fun item(text: String, onClick: () -> Unit) = TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(text, fontSize = 20.sp, modifier = Modifier.fillMaxWidth()) }
+    @Composable fun item(text: String, onClick: () -> Unit) = TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(text, fontSize = 20.sp, color = az.q07.launcher.ui.theme.CarColors.TextPrimary, modifier = Modifier.fillMaxWidth()) }
     ScaledAlertDialog(
         onDismissRequest = onClose,
         title = { Text("Menyu") },

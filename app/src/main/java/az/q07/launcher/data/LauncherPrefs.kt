@@ -102,6 +102,13 @@ object LauncherPrefs {
         saveDock()
     }
 
+    /** Telefondakı proqramı slota qoy */
+    fun setDockPhone(index: Int, pkg: String) {
+        if (index !in 0 until DOCK_SLOTS) return
+        dockSlots[index] = PhoneApps.slot(pkg)
+        saveDock()
+    }
+
     /** Slotun yerini dəyiş (Ayarlar → Dock) */
     fun moveSlot(index: Int, delta: Int) {
         val j = index + delta
