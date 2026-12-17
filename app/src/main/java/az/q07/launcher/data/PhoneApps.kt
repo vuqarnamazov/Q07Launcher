@@ -16,7 +16,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
-/** Telefondakı proqram: maşında xanaya qoyula bilər */
+/** Telefondakı proqram: «Telefon» səhifəsində ikonu və adı görünür */
 data class PhoneApp(val pkg: String, val label: String, val icon: ImageBitmap?)
 
 enum class LineState { RECEIVED, SENDING, SENT, FAILED }
@@ -31,7 +31,6 @@ data class ChatThread(
  * Diskdə yalnız proqramların adı və ikonu qalır; mesajlar RAM-dadır, launcher bağlananda silinir.
  */
 object PhoneApps {
-    private const val SLOT = "telefon:"
     private const val MAX_THREADS = 30
     private const val MAX_LINES = 40
     private lateinit var dir: File
@@ -43,9 +42,6 @@ object PhoneApps {
     val threads: StateFlow<List<ChatThread>> = _threads
     /** Vidjetdən seçilmiş yazışma; əsas ekran onu açıb sıfırlayır */
     val openRequest = mutableStateOf<ChatThread?>(null)
-
-    fun slot(pkg: String) = SLOT + pkg
-    fun pkgOf(slot: String): String? = slot.takeIf { it.startsWith(SLOT) }?.removePrefix(SLOT)
 
     @Synchronized
     fun init(context: Context) {

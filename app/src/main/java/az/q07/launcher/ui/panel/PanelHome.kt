@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -68,7 +67,9 @@ import az.q07.launcher.data.AppEntry
 import az.q07.launcher.data.AppRepository
 import az.q07.launcher.data.AppSettings
 import az.q07.launcher.data.LauncherPrefs
-import az.q07.launcher.data.PhoneApp
+import az.q07.launcher.data.AppOpener
+import az.q07.launcher.data.FactoryBridge
+import az.q07.launcher.data.OpenMode
 import az.q07.launcher.data.PhoneApps
 import az.q07.launcher.data.QuickActions
 import az.q07.launcher.data.rememberHomeController
@@ -102,12 +103,10 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
     var catalog by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf(false) }
     var pickSlot by remember { mutableStateOf<Int?>(null) }
-    var phonePkg by remember { mutableStateOf("") }
     var phoneThread by remember { mutableStateOf<String?>(null) }
-    val phoneApps by PhoneApps.apps.collectAsState()
     val request = PhoneApps.openRequest.value
     LaunchedEffect(request) {
-        if (request != null) { phonePkg = request.pkg; phoneThread = request.key; editing = false; page = PanelPage.PHONE; PhoneApps.openRequest.value = null }
+        if (request != null) { phoneThread = request.key; editing = false; page = PanelPage.PHONE; PhoneApps.openRequest.value = null }
     }
 
     CompositionLocalProvider(LocalPanel provides colors) {
@@ -130,9 +129,9 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
                     PanelPage.HOME -> HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 14.dp, userScrollEnabled = !editing) { i ->
                         WidgetGrid(i, apps, editing, selected, onSelect = { selected = it }, onLongPress = startEdit)
                     }
-                    PanelPage.APPS -> AppsPanel(apps, columns = AppSettings.gridColumns + 2, Modifier.fillMaxSize())
+                    PanelPage.APPS -> AppsPanel(apps, columns = AppSettings.gridColumns + 2, Modifier.fillMaxSize(), onOpen = { AppOpener.open(context, it) })
                     PanelPage.MODULES -> ModulesPanel(Modifier.fillMaxSize())
-                    PanelPage.PHONE -> PhoneChats(phonePkg, phoneThread, onThread = { phoneThread = it }, onClose = { page = PanelPage.HOME })
+                    PanelPage.PHONE -> PhonePage(phoneThread, onThread = { phoneThread = it }, onConnect = { phone = true }, onClose = { page = PanelPage.HOME })
                 }
             }
             if (editing) EditBar(pager.currentPage, selected, onSelect = { selected = it }, onAdd = { catalog = true },
@@ -145,12 +144,7 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
                     if (page != PanelPage.HOME) page = PanelPage.HOME
                     else scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % PanelGrid.SCREENS) }
                 },
-                onMenu = { menu = true }, onPick = { pickSlot = it },
-                phoneApps = phoneApps, phonePkg = phonePkg,
-                onPhoneApp = { p ->
-                    if (page == PanelPage.PHONE && phonePkg == p) page = PanelPage.HOME
-                    else { phonePkg = p; phoneThread = null; page = PanelPage.PHONE }
-                }
+                onMenu = { menu = true }, onPick = { pickSlot = it }
             )
         }
     }
@@ -161,7 +155,7 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
             page = PanelPage.HOME; selected = null; editing = true
         },
         onModules = { menu = false; page = PanelPage.MODULES }, onSettings = { menu = false; settings = true },
-        onPhone = { menu = false; phone = true }
+        onPhone = { menu = false; phoneThread = null; page = PanelPage.PHONE }
     )
     if (phone) PhoneLinkDialog(onClose = { phone = false })
     if (settings) SettingsScreen(onClose = { settings = false })
@@ -189,9 +183,9 @@ fun PanelHome(apps: List<AppEntry>?, startScreen: Int = 0, startEditing: Boolean
     pickSlot?.let { s ->
         AppPickerDialog("${LauncherPrefs.slotNames[s]} üçün proqram seçin", apps.orEmpty().filterNot { LauncherPrefs.isHidden(it.key) },
             onPick = { LauncherPrefs.setDockSlot(s, it.component); pickSlot = null },
-            onClear = { LauncherPrefs.setDockSlot(s, null); pickSlot = null }, onDismiss = { pickSlot = null },
-            phoneApps = phoneApps, onPickPhone = { LauncherPrefs.setDockPhone(s, it.pkg); pickSlot = null })
+            onClear = { LauncherPrefs.setDockSlot(s, null); pickSlot = null }, onDismiss = { pickSlot = null })
     }
+    AppOpener.asking.value?.let { OpenChoiceDialog(it) }
 }
 
 @Composable
@@ -269,35 +263,18 @@ private fun RowScope.DockItem(label: String, active: Boolean = false, onLong: ((
 @Composable
 private fun Dock(
     apps: List<AppEntry>?, page: PanelPage, screen: Int,
-    onHome: () -> Unit, onApps: () -> Unit, onScreens: () -> Unit, onMenu: () -> Unit, onPick: (Int) -> Unit,
-    phoneApps: List<PhoneApp>, phonePkg: String, onPhoneApp: (String) -> Unit
+    onHome: () -> Unit, onApps: () -> Unit, onScreens: () -> Unit, onMenu: () -> Unit, onPick: (Int) -> Unit
 ) {
     val c = LocalPanel.current
-    val threads by PhoneApps.threads.collectAsState()
     val context = LocalContext.current
     val byKey = remember(apps) { apps.orEmpty().associateBy { it.key } }
     Row(Modifier.fillMaxWidth().height(96.dp).glass(c).padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DockItem("Əsas", page == PanelPage.HOME, onClick = onHome) { Icon(Icons.Filled.Home, null, tint = if (page == PanelPage.HOME) c.accent else c.text, modifier = Modifier.size(38.dp)) }
         repeat(AppSettings.dockSlotCount.coerceIn(3, LauncherPrefs.DOCK_SLOTS)) { i ->
             val slot = LauncherPrefs.dockSlots.getOrElse(i) { "" }
-            val pkg = PhoneApps.pkgOf(slot)
-            if (pkg != null) {
-                val a = phoneApps.firstOrNull { it.pkg == pkg }
-                val unread = threads.filter { it.pkg == pkg }.sumOf { it.unread }
-                DockItem(a?.label ?: LauncherPrefs.slotNames[i], page == PanelPage.PHONE && phonePkg == pkg, onLong = { onPick(i) }, onClick = { onPhoneApp(pkg) }) {
-                    Box {
-                        if (a?.icon != null) Image(a.icon, null, Modifier.size(42.dp).clip(RoundedCornerShape(11.dp)))
-                        else Icon(Icons.Filled.PhoneAndroid, null, tint = c.dim, modifier = Modifier.size(38.dp))
-                        if (unread > 0) Box(Modifier.align(Alignment.TopEnd).offset(12.dp, (-6).dp).size(26.dp).clip(CircleShape).background(Color(0xFFD32F2F)), contentAlignment = Alignment.Center) {
-                            PanelText(if (unread > 9) "9+" else "$unread", 14.sp, Color.White, weight = FontWeight.Bold)
-                        }
-                    }
-                }
-                return@repeat
-            }
             val app = byKey[slot]
             DockItem(app?.let { LauncherPrefs.displayLabel(it.key, it.label) } ?: LauncherPrefs.slotNames[i],
-                onLong = { onPick(i) }, onClick = { if (app != null) AppRepository.launch(context, app) else onPick(i) }) {
+                onLong = { onPick(i) }, onClick = { if (app != null) AppOpener.open(context, app) else onPick(i) }) {
                 if (app != null) Image(app.icon, null, Modifier.size(42.dp).clip(RoundedCornerShape(11.dp)))
                 else Icon(Icons.Filled.Add, null, tint = c.dim, modifier = Modifier.size(38.dp))
             }
@@ -343,6 +320,42 @@ private fun EditBar(screen: Int, sel: Placed?, onSelect: (Placed?) -> Unit, onAd
     }
 }
 
+/** Proqram açılanda: tam ekran, yoxsa sol panel qalsın */
+@Composable
+private fun OpenChoiceDialog(app: AppEntry) {
+    val context = LocalContext.current
+    var keep by remember(app) { mutableStateOf(false) }
+    val colors = az.q07.launcher.ui.theme.CarColors
+    val close = { AppOpener.asking.value = null }
+    ScaledAlertDialog(
+        onDismissRequest = close,
+        title = { Text(LauncherPrefs.displayLabel(app.key, app.label)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                OpenMode.entries.forEach { m ->
+                    Row(Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(16.dp)).background(colors.TextPrimary.copy(alpha = 0.08f)).clickable {
+                        if (keep) AppOpener.remember(context, app.packageName, m)
+                        close(); AppRepository.launch(context, app, m.area)
+                    }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        // kiçik sxem: proqramın ekranda tutduğu yer
+                        Row(Modifier.size(72.dp, 44.dp).clip(RoundedCornerShape(6.dp)).border(2.dp, colors.TextSecondary, RoundedCornerShape(6.dp)).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (m == OpenMode.PANEL) Box(Modifier.weight(0.28f).fillMaxHeight().background(colors.TextSecondary.copy(alpha = 0.5f)))
+                            Box(Modifier.weight(0.72f).fillMaxHeight().background(colors.Accent))
+                        }
+                        Text(m.title, fontSize = 22.sp, color = colors.TextPrimary)
+                    }
+                }
+                if (!FactoryBridge.isEnabled(context)) Text("Launcher-in sol paneli üçün icazə verilməyib: solda zavodun vidjetləri görünəcək.", fontSize = 15.sp, color = colors.TextSecondary)
+                Row(Modifier.fillMaxWidth().height(60.dp).clickable { keep = !keep }, verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(keep, { keep = it })
+                    Text("Bu proqram üçün yadda saxla", fontSize = 18.sp, color = colors.TextPrimary)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("Bağla") } }
+    )
+}
+
 /** Dişli çarx menyusu */
 @Composable
 private fun PanelMenu(onClose: () -> Unit, onEdit: () -> Unit, onModules: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit) {
@@ -356,7 +369,8 @@ private fun PanelMenu(onClose: () -> Unit, onEdit: () -> Unit, onModules: () -> 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (speed <= 5) item("Vidjetləri redaktə et", onEdit)
-                item("Telefonu qoş (mesajlar)", onPhone)
+                item("Telefon səhifəsi", onPhone)
+                item("Açılış seçimlərini sıfırla (yenidən soruşsun)") { onClose(); AppOpener.reset(context); QuickActions.toast(context, "İndi hər proqram açılanda soruşacaq") }
                 item("Modullar", onModules)
                 item("Sürətli makrolar") { onClose(); context.startActivity(Intent(context, MacroActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 val modes = listOf("auto" to "avto", "dark" to "tünd", "light" to "açıq")

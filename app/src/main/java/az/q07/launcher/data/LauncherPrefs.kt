@@ -77,6 +77,12 @@ object LauncherPrefs {
             prefs.edit().putInt("defaults_v", 3).apply()
         }
 
+        // 1.89–1.91-də xanaya telefon proqramı qoyulurdu; indi xanalar yalnız maşının proqramları üçündür
+        if (dockSlots.any { it.startsWith("telefon:") }) {
+            dockSlots.indices.forEach { if (dockSlots[it].startsWith("telefon:")) dockSlots[it] = "" }
+            saveDock()
+        }
+
         hidden.clear()
         hidden.addAll(prefs.getStringSet("hidden", emptySet()) ?: emptySet())
 
@@ -99,13 +105,6 @@ object LauncherPrefs {
     fun setDockSlot(index: Int, component: ComponentName?) {
         if (index !in 0 until DOCK_SLOTS) return
         dockSlots[index] = component?.flattenToString() ?: ""
-        saveDock()
-    }
-
-    /** Telefondakı proqramı slota qoy */
-    fun setDockPhone(index: Int, pkg: String) {
-        if (index !in 0 until DOCK_SLOTS) return
-        dockSlots[index] = PhoneApps.slot(pkg)
         saveDock()
     }
 

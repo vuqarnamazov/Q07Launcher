@@ -54,7 +54,7 @@ import az.q07.launcher.data.QuickActions
 import az.q07.launcher.ui.theme.CarColors
 
 @Composable
-fun AppsPanel(apps: List<AppEntry>?, columns: Int, modifier: Modifier = Modifier) {
+fun AppsPanel(apps: List<AppEntry>?, columns: Int, modifier: Modifier = Modifier, onOpen: ((AppEntry) -> Unit)? = null) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var showHidden by remember { mutableStateOf(false) }
@@ -149,7 +149,7 @@ fun AppsPanel(apps: List<AppEntry>?, columns: Int, modifier: Modifier = Modifier
                         AppTile(
                             app = app,
                             dimmed = LauncherPrefs.isHidden(app.key),
-                            onClick = { AppRepository.launch(context, app) },
+                            onClick = { if (onOpen != null) onOpen(app) else AppRepository.launch(context, app) },
                             onLongClick = { menuFor = app }
                         )
                     }

@@ -57,22 +57,27 @@ object WindowLauncher {
         SidePanel.panelPackages.add(pkg)
         lastLaunchAt = android.os.SystemClock.elapsedRealtime()
         if (pkg in registered) return true
-        return runCatching {
-            val wmg = Class.forName("android.view.WindowManagerGlobal")
-            val wms = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(wmg, null, "getWindowManagerService")
-            org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                Class.forName("android.view.IWindowManager"), wms, "setApplicationFullScreenForRuntime", pkg, true
-            )
-            registered += pkg
-            freeformWorks = true
-            SelfDiag.log("window", "freeform siyahısına əlavə: $pkg")
-            true
-        }.getOrElse {
-            freeformWorks = false
-            SelfDiag.log("window", "freeform qeydiyyatı alınmadı: $pkg — $it")
-            false
-        }
+        val ok = setFreeform(pkg, true)
+        freeformWorks = ok
+        if (ok) registered += pkg
+        return ok
     }
+
+    /** Proqram tam ekran açılmalıdır: pəncərə siyahısından çıxır, sol panel göstərilmir */
+    fun unregisterFreeform(pkg: String) {
+        SidePanel.panelPackages.remove(pkg)
+        registered -= pkg
+        setFreeform(pkg, false)
+    }
+
+    private fun setFreeform(pkg: String, on: Boolean): Boolean = runCatching {
+        val wms = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(Class.forName("android.view.WindowManagerGlobal"), null, "getWindowManagerService")
+        org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+            Class.forName("android.view.IWindowManager"), wms, "setApplicationFullScreenForRuntime", pkg, on
+        )
+        android.util.Log.i("Q07WIN", "$pkg pəncərə=$on")
+        true
+    }.getOrElse { android.util.Log.w("Q07WIN", "$pkg pəncərə=$on alınmadı: $it"); false }
 
     /**
      * 1.90 launcher-in özünü də pəncərə siyahısına salmışdı: sistem onu ekranın sağ hissəsinə sıxır.
@@ -81,12 +86,7 @@ object WindowLauncher {
      */
     fun restoreSelf(a: android.app.Activity) {
         if (!a.isInMultiWindowMode) return
-        runCatching {
-            val wms = org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(Class.forName("android.view.WindowManagerGlobal"), null, "getWindowManagerService")
-            org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                Class.forName("android.view.IWindowManager"), wms, "setApplicationFullScreenForRuntime", a.packageName, false
-            )
-        }.onFailure { android.util.Log.w("Q07WIN", "siyahıdan çıxmadı: $it") }
+        setFreeform(a.packageName, false)
         val p = a.getSharedPreferences("q07_window", Context.MODE_PRIVATE)
         if (System.currentTimeMillis() - p.getLong("restored", 0) < 60_000) return      // dövrəyə düşməsin
         p.edit().putLong("restored", System.currentTimeMillis()).commit()
@@ -100,7 +100,7 @@ object WindowLauncher {
 
     fun launch(context: Context, component: ComponentName, area: Area): Boolean {
         lastLaunchAt = android.os.SystemClock.elapsedRealtime()
-        if (area != Area.FULL) registerFreeform(component.packageName)
+        if (area != Area.FULL) registerFreeform(component.packageName) else unregisterFreeform(component.packageName)
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(component)
@@ -110,10 +110,11 @@ object WindowLauncher {
         return try {
             if (b != null) {
                 val opts = ActivityOptions.makeBasic().setLaunchBounds(b)
-                forceFreeform(opts)
+                forceMode(opts, 5)
                 context.startActivity(intent, opts.toBundle())
             } else {
-                context.startActivity(intent)
+                // əvvəl pəncərədə açılmış tapşırıq da tam ekrana qayıtsın
+                context.startActivity(intent, ActivityOptions.makeBasic().also { forceMode(it, 1) }.toBundle())
             }
             true
         } catch (e: Exception) {
@@ -123,12 +124,12 @@ object WindowLauncher {
 
     /**
      * Tətbiqin köhnə tam ekran tapşırığı varsa, sistem bounds-u nəzərə almır.
-     * Gizli setLaunchWindowingMode(FREEFORM=5) ilə pəncərə rejimi məcbur edilir.
+     * Gizli setLaunchWindowingMode ilə rejim məcbur edilir: 5 — pəncərə, 1 — tam ekran.
      */
-    private fun forceFreeform(opts: ActivityOptions) {
+    private fun forceMode(opts: ActivityOptions, mode: Int) {
         runCatching {
             org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                ActivityOptions::class.java, opts, "setLaunchWindowingMode", 5
+                ActivityOptions::class.java, opts, "setLaunchWindowingMode", mode
             )
         }.onFailure { android.util.Log.w("Q07WIN", "windowing mode: $it") }
     }

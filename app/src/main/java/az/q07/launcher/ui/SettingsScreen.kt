@@ -304,7 +304,7 @@ private fun DockSection() {
         val appName = remember(comp) {
             android.content.ComponentName.unflattenFromString(comp)?.let { c ->
                 runCatching { pm.getApplicationLabel(pm.getApplicationInfo(c.packageName, 0)).toString() }.getOrNull()
-            } ?: az.q07.launcher.data.PhoneApps.pkgOf(comp)?.let { p -> (az.q07.launcher.data.PhoneApps.apps.value.firstOrNull { it.pkg == p }?.label ?: p) + " (telefonda)" } ?: "— boş —"
+            } ?: "— boş —"
         }
         Row(
             Modifier

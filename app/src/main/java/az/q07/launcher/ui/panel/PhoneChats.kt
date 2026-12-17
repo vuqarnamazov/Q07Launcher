@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,15 +81,13 @@ private fun rememberSpeaker(): ((String) -> Unit)? {
     return ready?.let { e -> { s: String -> e.speak(s, TextToSpeech.QUEUE_FLUSH, null, "q07-mesaj") } }
 }
 
-/** Telefondakı proqramın yazışmaları: solda adamlar, sağda mesajlar və cavab */
+/** Telefona aid hər şey bu səhifədədir: əlaqə, gələn mesajlar və cavab */
 @Composable
-internal fun PhoneChats(pkg: String, selected: String?, onThread: (String) -> Unit, onClose: () -> Unit) {
+internal fun PhonePage(selected: String?, onThread: (String) -> Unit, onConnect: () -> Unit, onClose: () -> Unit) {
     val c = LocalPanel.current
-    val all by PhoneApps.threads.collectAsState()
+    val list by PhoneApps.threads.collectAsState()
     val apps by PhoneApps.apps.collectAsState()
     val link by PhoneLink.state.collectAsState()
-    val list = remember(all, pkg) { all.filter { it.pkg == pkg } }
-    val app = apps.firstOrNull { it.pkg == pkg }
     val open = list.firstOrNull { it.key == selected }
     // açıq yazışmaya gələn mesaj oxunmuş sayılır
     LaunchedEffect(open?.key, open?.unread) { if (open != null) PhoneApps.read(open.key) }
@@ -96,11 +95,11 @@ internal fun PhoneChats(pkg: String, selected: String?, onThread: (String) -> Un
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(0.36f).fillMaxHeight().glass(c).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (app?.icon != null) Image(app.icon, null, Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)))
                 Column(Modifier.weight(1f)) {
-                    PanelText(app?.label ?: "Telefon", 22.sp, weight = FontWeight.SemiBold)
+                    PanelText("Telefon", 22.sp, weight = FontWeight.SemiBold)
                     PanelText(if (link.connected > 0) "Telefon qoşulub" else "Telefon qoşulu deyil", 15.sp, if (link.connected > 0) c.good else c.warn)
                 }
+                RoundButton(Icons.Filled.PhoneAndroid, "Telefonu qoş", 56.dp, onClick = onConnect)
                 RoundButton(Icons.Filled.Close, "Bağla", 56.dp, onClick = onClose)
             }
             if (list.isEmpty()) PanelText("Yeni mesaj gələndə burada görünəcək. Köhnə yazışmalar telefonda qalır.", 18.sp, c.dim, lines = 4)
@@ -108,6 +107,7 @@ internal fun PhoneChats(pkg: String, selected: String?, onThread: (String) -> Un
                 items(list, key = { it.key }) { t ->
                     Row(Modifier.fillMaxWidth().clip(shape).background(if (t.key == selected) c.accent.copy(alpha = 0.28f) else c.inner)
                         .clickable { onThread(t.key) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        apps.firstOrNull { it.pkg == t.pkg }?.icon?.let { Image(it, null, Modifier.padding(end = 12.dp).size(40.dp).clip(RoundedCornerShape(10.dp))) }
                         Column(Modifier.weight(1f)) {
                             PanelText(t.title, 20.sp, weight = FontWeight.SemiBold)
                             PanelText(t.lines.lastOrNull()?.text.orEmpty(), 16.sp, c.dim)

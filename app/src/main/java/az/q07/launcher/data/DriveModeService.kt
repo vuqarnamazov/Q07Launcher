@@ -288,9 +288,9 @@ class DriveModeService : AccessibilityService() {
         // İstifadəçi özü tətbiq/zavod ekranı açanda sistem onu qanuni önə gətirir — toxunmuruq
         if (now - WindowLauncher.lastLaunchAt < 5_000 || SidePanel.freeformOnTop(this)) return
         if (now - QuickActions.factoryOpenedAt < 20_000) return
-        // Q07 defolt əsas ekran olmasa da: son 10 dəqiqədə görünübsə geri qaytarırıq
+        // Zavod launcher-i defoltdursa, Home düyməsi zavod ekranını açmalıdır — qarışmırıq
         val isDefault = runCatching { HomeMode.isDefault(this) }.getOrDefault(false)
-        if (!isDefault && System.currentTimeMillis() - lastShown(this) >= 10 * 60_000L) return
+        if (!isDefault) return
         while (guardHits.isNotEmpty() && now - guardHits.first() > 60_000) guardHits.removeFirst()
         if (guardHits.size >= 6) return
         guardHits.addLast(now); lastGuardAt = now

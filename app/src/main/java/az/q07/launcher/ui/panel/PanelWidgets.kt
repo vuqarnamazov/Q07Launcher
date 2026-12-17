@@ -78,7 +78,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import az.q07.launcher.data.AppEntry
-import az.q07.launcher.data.AppRepository
+import az.q07.launcher.data.AppOpener
 import az.q07.launcher.data.AppSettings
 import az.q07.launcher.data.AppVisibility
 import az.q07.launcher.data.ChatMessage
@@ -567,7 +567,7 @@ private fun AppsWidget(p: Placed, apps: List<AppEntry>?) {
         shown.chunked(cols).forEach { row ->
             Row(Modifier.weight(1f)) {
                 row.forEach { a ->
-                    Column(Modifier.weight(1f).fillMaxHeight().clip(innerShape).clickable { AppRepository.launch(context, a) }.padding(4.dp),
+                    Column(Modifier.weight(1f).fillMaxHeight().clip(innerShape).clickable { AppOpener.open(context, a) }.padding(4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Image(a.icon, null, Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
                         Spacer(Modifier.height(8.dp))

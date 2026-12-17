@@ -44,8 +44,6 @@ object AppRepository {
 
     fun launch(context: Context, app: AppEntry, area: WindowLauncher.Area = WindowLauncher.defaultArea()) {
         RecentApps.record(context, app.key)
-        SidePanel.panelPackages.add(app.packageName)
-        if (app.packageName == "com.waze" && area == WindowLauncher.Area.FULL && QuickActions.launchPackage(context, app.packageName)) return
         if (!WindowLauncher.launch(context, app.component, area)) {
             SelfDiag.log("launch", "açılmadı: ${app.packageName}")
             QuickActions.toast(context, "${app.label} açıla bilmədi")

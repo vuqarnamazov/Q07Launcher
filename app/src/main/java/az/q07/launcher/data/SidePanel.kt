@@ -90,98 +90,131 @@ object SidePanel {
         runCatching { (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
     }
 
-    private fun dp(c: Context, v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.resources.displayMetrics).toInt()
+    /** Paneldə «Tam ekran» düyməsi üçün: hazırda sağda açıq olan proqram */
+    private fun openApp(service: DriveModeService): String? = runCatching {
+        val r = android.graphics.Rect()
+        service.windows.firstNotNullOfOrNull { w ->
+            w.getBoundsInScreen(r)
+            w.root?.packageName?.toString()?.takeIf { r.left > 100 && it in panelPackages }
+        }
+    }.getOrNull()
+
+    private fun component(c: Context, pkg: String) = c.packageManager.getLaunchIntentForPackage(pkg)?.component
 
     fun show(service: DriveModeService) {
         if (view != null) return
-        val dm = service.resources.displayMetrics
-        val width = if (WindowLauncher.dockRightPx > 0) WindowLauncher.dockRightPx else (dm.widthPixels * 0.24f).toInt()
-        // Q07: üst status zolağı 96px, alt iqlim zolağı 1440-dan aşağı
-        val top = (dm.heightPixels * 0.06f).toInt()
-        val height = (dm.heightPixels * 0.84f).toInt()
+        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val screen = android.graphics.Point().also { @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(it) }
+        // Sistem sağdakı pəncərəni 2560×1600 ekranda həmişə 664,112-2528,1408 yerinə qoyur; panel onun solunu tutur
+        val k = screen.x / 2560f
+        val margin = (20 * k).toInt()
+        val width = (664 * k).toInt() - margin * 2
+        val top = (112 * k).toInt()
+        val height = (1296 * k).toInt()
         val s = width / 300f // panel daxili miqyas
+        fun px(v: Int) = (v * s).toInt()
+        fun card(color: Long, radius: Int) = GradientDrawable().apply { setColor(color.toInt()); cornerRadius = radius * s }
+        fun label(size: Int, color: Long = 0xFFFFFFFF, bold: Boolean = false) = TextView(service).apply {
+            setTextColor(color.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_PX, size * s); maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END; if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+        fun column(vararg v: View) = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL; v.forEach { addView(it) } }
+        fun gap(v: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(v) }
 
         val root = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((16 * s).toInt(), (16 * s).toInt(), (16 * s).toInt(), (16 * s).toInt())
-            background = GradientDrawable().apply {
-                setColor(0xF20E1218.toInt()); cornerRadii = floatArrayOf(0f, 0f, 28 * s, 28 * s, 28 * s, 28 * s, 0f, 0f)
-                setStroke(2, 0x33FFFFFF)
-            }
+            setPadding(px(14), px(14), px(14), px(14))
+            background = card(0xFF10151F, 18).apply { setStroke(2, 0x33FFFFFF) }
         }
-        val clock = TextView(service).apply {
-            setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_PX, 52 * s); typeface = Typeface.DEFAULT_BOLD
-        }
-        val date = TextView(service).apply { setTextColor(0xFF9AA4B2.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_PX, 16 * s) }
-        val live = TextView(service).apply {
-            setTextColor(0xFF3DDC97.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_PX, 17 * s)
-            setPadding(0, (8 * s).toInt(), 0, (8 * s).toInt())
-        }
-        root.addView(clock); root.addView(date); root.addView(live)
 
+        // saat və sürət
+        val clock = label(40, bold = true)
+        val date = label(13, 0xFF9AA4B2)
+        val speed = label(40, bold = true).apply { gravity = Gravity.END }
+        val gear = label(13, 0xFF9AA4B2).apply { gravity = Gravity.END }
+        root.addView(LinearLayout(service).apply {
+            addView(column(clock, date), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(column(speed, gear), LinearLayout.LayoutParams(-2, -2))
+        })
+
+        // musiqi
+        val title = label(16, bold = true)
+        val artist = label(13, 0xFF9AA4B2)
+        fun key(icon: Int, about: String, f: () -> Unit) = ImageView(service).apply {
+            setImageResource(icon); contentDescription = about; setColorFilter(0xFFFFFFFF.toInt())
+            setPadding(px(10), px(10), px(10), px(10)); background = card(0xFF263042, 24)
+            setOnClickListener { runCatching(f) }
+        }
+        val play = key(android.R.drawable.ic_media_play, "Oxut və ya dayandır") { MediaRepo.togglePlay() }
+        val music = column(title, artist).apply { setPadding(px(12), px(10), px(12), px(10)); background = card(0xFF1A2130, 14) }
+        music.addView(LinearLayout(service).apply {
+            gravity = Gravity.CENTER
+            val control = { f: (android.media.session.MediaController.TransportControls) -> Unit -> { MediaRepo.state.value.controller?.transportControls?.let(f); Unit } }
+            listOf(
+                key(android.R.drawable.ic_media_previous, "Əvvəlki", control { it.skipToPrevious() }), play,
+                key(android.R.drawable.ic_media_next, "Növbəti", control { it.skipToNext() })
+            ).forEach { addView(it, LinearLayout.LayoutParams(px(44), px(44)).apply { marginStart = px(8); marginEnd = px(8) }) }
+        }, gap(8))
+        root.addView(music, gap(12))
+
+        // xanalardakı proqramlar
         val list = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL }
         val pm = service.packageManager
-        val keys = LauncherPrefs.dockSlots.filter { it.isNotBlank() }.take(AppSettings.dockSlotCount)
-        for (k in keys) {
-            val cmp = ComponentName.unflattenFromString(k) ?: continue
-            val label = runCatching { pm.getActivityInfo(cmp, 0).loadLabel(pm).toString() }.getOrNull() ?: continue
-            val icon = runCatching { pm.getActivityIcon(cmp) }.getOrNull()
+        for (slot in LauncherPrefs.dockSlots.take(AppSettings.dockSlotCount)) {
+            val cmp = ComponentName.unflattenFromString(slot) ?: continue
+            val name = runCatching { pm.getActivityInfo(cmp, 0).loadLabel(pm).toString() }.getOrNull() ?: continue
             val row = LinearLayout(service).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding((10 * s).toInt(), (10 * s).toInt(), (10 * s).toInt(), (10 * s).toInt())
-                background = GradientDrawable().apply { setColor(0xFF1A2029.toInt()); cornerRadius = 16 * s }
-                setOnClickListener {
-                    panelPackages.add(cmp.packageName)
-                    runCatching {
-                        service.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                            .setComponent(cmp).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
-                }
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(10), px(8), px(10), px(8)); background = card(0xFF1A2130, 14)
+                // panel açıqdırsa, növbəti proqram da sağda açılır
+                setOnClickListener { WindowLauncher.launch(service, cmp, WindowLauncher.Area.BESIDE_DOCK) }
             }
-            row.addView(ImageView(service).apply { setImageDrawable(icon) }, LinearLayout.LayoutParams((40 * s).toInt(), (40 * s).toInt()))
-            row.addView(TextView(service).apply {
-                text = label; setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_PX, 18 * s)
-                setPadding((12 * s).toInt(), 0, 0, 0); maxLines = 1
-            })
-            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (8 * s).toInt() })
+            row.addView(ImageView(service).apply { setImageDrawable(runCatching { pm.getActivityIcon(cmp) }.getOrNull()) }, LinearLayout.LayoutParams(px(34), px(34)))
+            row.addView(label(16).apply { text = LauncherPrefs.displayLabel(slot, name); setPadding(px(12), 0, 0, 0) })
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(7) })
         }
-        root.addView(ScrollView(service).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(ScrollView(service).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(12) })
 
-        val back = TextView(service).apply {
-            text = "◀  Q07 Launcher"; gravity = Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_PX, 19 * s); typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, (14 * s).toInt(), 0, (14 * s).toInt())
-            background = GradientDrawable().apply { setColor(0xFF2D6BFF.toInt()); cornerRadius = 22 * s }
-            setOnClickListener {
-                hide(service)
-                runCatching {
-                    service.startActivity(Intent(service, az.q07.launcher.MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-                }
-            }
+        fun button(t: String, color: Long, f: () -> Unit) = label(16, bold = true).apply {
+            text = t; gravity = Gravity.CENTER; setPadding(0, px(13), 0, px(13)); background = card(color, 14)
+            setOnClickListener { runCatching(f) }
         }
-        root.addView(back, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (10 * s).toInt() })
+        root.addView(button("Tam ekran", 0xFF263042) {
+            val cmp = openApp(service)?.let { component(service, it) }
+            if (cmp != null) { hide(service); WindowLauncher.launch(service, cmp, WindowLauncher.Area.FULL) }
+        }, gap(8))
+        root.addView(button("Q07 Launcher", 0xFF2D6BFF) {
+            hide(service)
+            service.startActivity(Intent(service, az.q07.launcher.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }, gap(8))
 
         val lp = WindowManager.LayoutParams(
             width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = top }
-        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = margin; y = top }
         if (runCatching { wm.addView(root, lp) }.isFailure) return
         view = root
         lpRef = lp; fullHeight = height; panelTop = top
         fitAboveKeyboard(service)
         showing = true
+        MediaRepo.acquire(service)
 
-        val fmtT = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val fmtD = SimpleDateFormat("EEEE, d MMMM", Locale("az"))
+        val fmtT = SimpleDateFormat("HH:mm", Locale.ROOT)
+        val fmtD = SimpleDateFormat("d MMMM, EEEE", Locale("az"))
         val r = object : Runnable {
             override fun run() {
-                clock.text = fmtT.format(Date()); date.text = fmtD.format(Date())
-                val v = ObdMonitor.state.value.values
-                fun f(k: String, d: Int = 0) = v[k]?.let { if (d == 0) it.toInt().toString() else String.format(Locale.US, "%.${d}f", it) } ?: "—"
-                live.text = "${f("speed")} km/s   ·   ${f("rpm")} rpm\nSOC ${f("soc", 1)}%   ·   ${f("voltage", 1)} V   ·   ${f("coolant")}°C"
+                val now = Date()
+                clock.text = fmtT.format(now); date.text = fmtD.format(now)
+                val t = VehicleTelemetryReader.state.value
+                val o = ObdMonitor.state.value
+                speed.text = (t.speedKmh ?: o.values["speed"]?.takeIf { o.connected })?.toInt()?.toString() ?: "–"
+                gear.text = listOfNotNull("km/saat", t.gear, (t.batteryPercent ?: o.values["soc"]?.toInt())?.let { "$it%" }).joinToString("  ")
+                val m = MediaRepo.state.value
+                title.text = if (m.active) m.title else "Musiqi yoxdur"
+                artist.text = m.artist
+                play.setImageResource(if (m.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
                 main.postDelayed(this, 1000)
             }
         }
@@ -192,6 +225,7 @@ object SidePanel {
         val v = view ?: return
         view = null; showing = false; lpRef = null
         ticker?.let { main.removeCallbacks(it) }; ticker = null
+        MediaRepo.release()
         runCatching { (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) }
     }
 }
