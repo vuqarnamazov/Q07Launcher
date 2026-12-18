@@ -357,7 +357,7 @@ class DriveModeService : AccessibilityService() {
             VehicleControl.values().forEach { c -> readState(r, c)?.let { FactoryBridge.report(c, it) } }
             SelfDiag.snapshotUi("vehiclesetting", r)
         }
-        all.firstOrNull { it.packageName == FactoryBridge.HOME }?.let { readTyres(it); SelfDiag.snapshotUi("sdalauncher", it) }
+        all.firstOrNull { it.packageName == FactoryBridge.HOME }?.let { readHomeEnergy(it); readTyres(it); SelfDiag.snapshotUi("sdalauncher", it) }
 
         val j = FactoryBridge.job ?: return
         when (j) {
@@ -536,6 +536,15 @@ class DriveModeService : AccessibilityService() {
         val action = if (navTries % 4 < 2) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         scrollables.forEach { it.performAction(action) }
         Log.i("Q07DRIVE", "scroll n=${scrollables.size} try=$navTries")
+    }
+
+    /** Batareya faizi zavod ekranında şarj vaxtı yazılır */
+    private fun readHomeEnergy(root: AccessibilityNodeInfo) {
+        fun t(x: String) = root.findAccessibilityNodeInfosByViewId("${FactoryBridge.HOME}:id/$x").firstOrNull()?.text?.toString()?.trim()
+        VehicleTelemetryReader.fromHome(
+            t("tv_charge_layout_process")?.removeSuffix("%")?.trim()?.toIntOrNull(),
+            t("tv_charge_layout_mile")?.toIntOrNull(), t("outside_temperature_value")?.toFloatOrNull()
+        )
     }
 
     private fun readTyres(root: AccessibilityNodeInfo) {

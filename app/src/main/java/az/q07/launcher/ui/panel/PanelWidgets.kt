@@ -277,9 +277,9 @@ private fun SpeedWidget() {
                 }
             }
             Column {
-                PanelText(car.battery?.let { "$it%" } ?: "—", 26.sp, weight = FontWeight.SemiBold)
+                PanelText(car.battery?.let { "$it%" } ?: car.range?.let { "$it" } ?: "—", 26.sp, weight = FontWeight.SemiBold)
                 LevelBar((car.battery ?: 0) / 100f, if ((car.battery ?: 100) < 20) c.warn else c.good)
-                PanelText(car.range?.let { "$it km" } ?: "Batareya", 16.sp, c.dim, Modifier.padding(top = 6.dp))
+                PanelText(if (car.battery == null && car.range != null) "km elektrik" else car.range?.let { "$it km" } ?: "Batareya", 16.sp, c.dim, Modifier.padding(top = 6.dp))
             }
           }
         }
@@ -335,9 +335,12 @@ private fun TyresWidget(p: Placed) {
     val context = LocalContext.current
     val c = LocalPanel.current
     val t by FactoryBridge.tyres.collectAsState()
-    LaunchedEffect(Unit) {
+    val gear = rememberCar().gear
+    LaunchedEffect(gear == "P") {
         val a = context as? Activity
-        if (a != null && FactoryBridge.tyres.value == null && VehicleQuickControlHelper.isServiceEnabled(a)) FactoryBridge.enqueue(a, FactoryJob.ReadHome)
+        // köhnə təzyiq göstərilməsin: yalnız dayanacaqda, 20 dəqiqədən bir yenilənir
+        val old = System.currentTimeMillis() - (FactoryBridge.tyres.value?.at ?: 0L) > 20 * 60_000L
+        if (a != null && (gear == null || gear == "P") && old && VehicleQuickControlHelper.isServiceEnabled(a)) FactoryBridge.enqueue(a, FactoryJob.ReadHome)
     }
     @Composable fun cell(v: String?, label: String, m: Modifier) = Column(
         m.clip(innerShape).background(c.inner).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center

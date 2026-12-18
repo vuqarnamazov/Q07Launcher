@@ -111,11 +111,10 @@ object VehicleTelemetryReader {
     }
 
     // ---------------- 2) Xüsusi imkanlar xidməti ----------------
-    private val NUM = Regex("^[-−]?\\d{1,4}([.,]\\d)?$")
-    private val INLINE = Regex("([-−]?\\d{1,4}(?:[.,]\\d)?)\\s*(km/h|km/s|km|%|°C|℃)", RegexOption.IGNORE_CASE)
     private val GEAR_RE = Regex("^[PRND]$")
-    private val INNER_WORDS = listOf("salon", "daxil", "inside", "inner", "interior", "车内", "室内")
-    private val OUTER_WORDS = listOf("xarici", "çöl", "outside", "outer", "exterior", "车外", "室外")
+    private val BAR_SPEED = Regex("(\\d{1,3})\\s*km/(?:h|s|saat)", RegexOption.IGNORE_CASE)
+    private val BAR_ENERGY = Regex("(\\d{1,4})\\s*(km(?!/)|%)", RegexOption.IGNORE_CASE)
+    private var logged = 0
 
     /**
      * DriveModeService hadisələrindən çağırılır (özü 1.5 san-də bir dəfədən çox işləmir).
@@ -129,14 +128,35 @@ object VehicleTelemetryReader {
         if (!started || now - lastA11yScan < 1500) return
         lastA11yScan = now
         runCatching {
+            val r = android.graphics.Rect()
             windows?.forEach { w ->
-                val root = w.root ?: return@forEach
-                val pkg = root.packageName?.toString() ?: ""
-                val trusted = w.type == AccessibilityWindowInfo.TYPE_SYSTEM ||
-                    pkg == "com.android.systemui" || pkg.startsWith("com.incall.apps")
-                if (trusted) parseTexts(collectTexts(root))
+                // Yalnız ekranın yuxarısındakı nazik zavod zolağı: orada sürət, ötürmə və batareya yazılır.
+                // Başqa pəncərələrdəki faizlər (səs, parlaqlıq, ayar sürgüləri) batareya sayılmamalıdır.
+                w.getBoundsInScreen(r)
+                if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION || r.top > 0 || r.height() !in 1..200) return@forEach
+                val texts = collectTexts(w.root ?: return@forEach)
+                if (logged < 6) { logged++; android.util.Log.i("Q07TEL", "zolaq ${w.root?.packageName} $r: $texts") }
+                parseBar(texts)
             }
         }
+    }
+
+    /** Zolağın sırası: ötürmə, sürət km/h, elektrik (km və ya %), yanacaq (km) */
+    private fun parseBar(texts: List<String>) {
+        texts.firstOrNull { GEAR_RE.matches(it) }?.let { put("gear", it, Src.A11Y) }
+        val all = texts.joinToString(" ")
+        val sp = BAR_SPEED.find(all)
+        sp?.groupValues?.get(1)?.toFloatOrNull()?.takeIf { it <= 260f }?.let { put("speed", it, Src.A11Y) }
+        val e = BAR_ENERGY.find(all, sp?.range?.last?.plus(1) ?: 0) ?: return
+        val v = e.groupValues[1].toIntOrNull() ?: return
+        if (e.groupValues[2] == "%") { if (v <= 100) put("battery", v, Src.A11Y) } else if (v <= 1500) put("range", v, Src.A11Y)
+    }
+
+    /** Zavodun əsas ekranından oxunanlar (DriveModeService) */
+    fun fromHome(battery: Int?, range: Int?, outside: Float?) {
+        battery?.takeIf { it in 0..100 }?.let { put("battery", it, Src.A11Y) }
+        range?.takeIf { it in 0..1500 }?.let { put("range", it, Src.A11Y) }
+        outside?.takeIf { it in -50f..70f }?.let { put("outer", it, Src.A11Y) }
     }
 
     private fun collectTexts(root: AccessibilityNodeInfo): List<String> {
@@ -149,39 +169,6 @@ object VehicleTelemetryReader {
             for (i in n.childCount - 1 downTo 0) n.getChild(i)?.let { stack.add(it) }
         }
         return out
-    }
-
-    private fun toF(s: String) = s.replace('−', '-').replace(',', '.').toFloatOrNull()
-
-    private fun parseTexts(texts: List<String>) {
-        texts.forEachIndexed { i, t ->
-            // "42%", "239 km", "0 km/h", "22°C" bir mətndə
-            INLINE.findAll(t).forEach { m -> handle(toF(m.groupValues[1]), m.groupValues[2].lowercase(), texts, i) }
-            // "0" + ayrıca "km/h" qonşu mətnlərdə
-            if (NUM.matches(t) && i + 1 < texts.size) {
-                val unit = texts[i + 1].lowercase()
-                if (unit in setOf("km/h", "km/s", "km", "%", "°c", "℃")) handle(toF(t), unit, texts, i)
-            }
-            if (GEAR_RE.matches(t)) put("gear", t, Src.A11Y)
-        }
-    }
-
-    private fun handle(v: Float?, unit: String, texts: List<String>, i: Int) {
-        v ?: return
-        when (unit) {
-            "km/h", "km/s" -> if (v in 0f..260f) put("speed", v, Src.A11Y)
-            "%" -> if (v in 0f..100f) put("battery", v.toInt(), Src.A11Y)
-            "km" -> if (v in 0f..1500f) put("range", v.toInt(), Src.A11Y)
-            "°c", "℃" -> {
-                if (v !in -40f..80f) return
-                // Yalnız yanında aydın etiket olanda — salon/xarici qarışmasın
-                val ctx = (maxOf(0, i - 2)..minOf(texts.lastIndex, i + 2)).joinToString(" ") { texts[it] }.lowercase()
-                when {
-                    INNER_WORDS.any { it in ctx } -> put("inner", v, Src.A11Y)
-                    OUTER_WORDS.any { it in ctx } -> put("outer", v, Src.A11Y)
-                }
-            }
-        }
     }
 
     // ---------------- birləşdirmə ----------------
@@ -206,17 +193,19 @@ object VehicleTelemetryReader {
         }
         // Sürət və ötürmə tez dəyişir — köhnə (keş) dəyəri göstərmək yanlış olar, yalnız təzəsi
         fun fresh(k: String) = fields[k]?.let { it.src != Src.CACHE && now - it.at < FRESH_MS } == true
+        // Batareya yavaş dəyişir, amma saatlarla köhnə faiz göstərmək olmaz
+        fun recent(k: String) = fields[k]?.let { now - it.at < 10 * 60_000L } == true
         // OBD-siz rejim: öz mənbələrdə olmayan sahələri OBD skanından öyrənilmiş yollarla tamamla
         val learned = ObdFreeFallbackResolver.readings.value
         fun liveLearned(k: String) = learned[k]?.takeIf { it.source != LearnedSource.CACHE }
         val lSpeed = if (fresh("speed")) null else liveLearned("speed")
-        val lBattery = if (fields["battery"] != null) null else (learned["soc"] ?: learned["soc_hpcm"])
+        val lBattery = if (recent("battery")) null else (learned["soc"] ?: learned["soc_hpcm"])
         val lOuter = if (fields["outer"] != null) null else learned["ambient"]
         val usedLearned = listOfNotNull(lSpeed, lBattery, lOuter)
         val s = TelemetryState(
             speedKmh = if (fresh("speed")) get("speed") else lSpeed?.value?.toFloat(),
-            batteryPercent = get<Int>("battery") ?: lBattery?.value?.toInt()?.coerceIn(0, 100),
-            rangeKm = get("range"),
+            batteryPercent = (if (recent("battery")) get<Int>("battery") else null) ?: lBattery?.value?.toInt()?.coerceIn(0, 100),
+            rangeKm = if (recent("range")) get("range") else null,
             innerTempC = get("inner"),
             outerTempC = get<Float>("outer") ?: lOuter?.value?.toFloat(),
             gear = if (fresh("gear")) get("gear") else null,
