@@ -26,7 +26,7 @@ data class TelemetryState(
     /** Əlavə: ani doldurma/sərf gücü, kW (EV_BATTERY_INSTANTANEOUS_CHARGE_RATE) */
     val chargeRateKw: Float? = null,
     val lastUpdatedMillis: Long = 0L,
-    /** CarProperty / Accessibility / Cache / OBD-Learned (bir neçəsi ola bilər: "CarProperty + Accessibility") */
+    /** Üst zolaq / Accessibility / Cache / OBD-Learned (bir neçəsi ola bilər) */
     val sourceLabel: String = "Cache",
     /** OBD qoşulu deyilkən OBD skanından öyrənilmiş yollarla oxunan göstəricilər (açar → dəyər + mənbə) */
     val obdLearned: Map<String, LearnedReading> = emptyMap()
@@ -37,29 +37,19 @@ data class TelemetryState(
 
 /**
  * Təhlükəsiz çoxmənbəli oxuyucu:
- *  1) CarPropertyManager (refleksiya ilə; icazə/dəstək yoxdursa null — heç vaxt çökmür)
+ *  1) Zavodun üst zolağı: ötürmə, sürət, batareya (BarReader)
  *  2) Xüsusi imkanlar xidməti (DriveModeService) — ekrandakı "km/h", "%", "km", "°C" mətnləri
  *  3) Son etibarlı dəyərlər şifrələnmiş yaddaşda (EncryptedSharedPreferences)
- * Prioritet: CarProperty > Accessibility > Cache. Hər sahə ayrıca saxlanır.
+ * Prioritet: üst zolaq > Accessibility > Cache. Hər sahə ayrıca saxlanır.
  */
 object VehicleTelemetryReader {
 
-    // Android Automotive VehiclePropertyIds
-    private const val PERF_VEHICLE_SPEED = 0x11600207            // float, m/s
-    private const val EV_BATTERY_LEVEL = 0x11600309              // float, Wh
-    private const val INFO_EV_BATTERY_CAPACITY = 0x11600106      // float, Wh
-    private const val EV_BATTERY_INSTANTANEOUS_CHARGE_RATE = 0x1160030C // float, mW
-    private const val RANGE_REMAINING = 0x11600308               // float, m
-    private const val ENV_OUTSIDE_TEMPERATURE = 0x11600703       // float, °C
-    private const val HVAC_TEMPERATURE_CURRENT = 0x15600502      // float, °C (zona üzrə)
-    private const val GEAR_SELECTION = 0x11400400
-    private const val CURRENT_GEAR = 0x11400401
-    private val HVAC_AREAS = intArrayOf(0, 0x1, 0x4, 0x31, 0x75, 0x49)
-
-    private enum class Src(val label: String) { CAR("CarProperty"), A11Y("Accessibility"), CACHE("Cache") }
+    private enum class Src(val label: String) { BAR("Üst zolaq"), A11Y("Accessibility"), CACHE("Cache") }
     private data class Field(val value: Any, val src: Src, val at: Long)
 
     private const val FRESH_MS = 15_000L
+    /** Sürət və ötürmə bundan köhnədirsə göstərilmir */
+    private const val LIVE_MS = 5_000L
     private val fields = HashMap<String, Field>()
     private val _state = MutableStateFlow(TelemetryState())
     val state: StateFlow<TelemetryState> = _state
@@ -83,7 +73,6 @@ object VehicleTelemetryReader {
             runCatching { ObdDiscoverySession.init(app) }
             runCatching { ObdFreeFallbackResolver.init(app) }
             while (isActive) {
-                runCatching { pollCarProperty() }
                 runCatching { ObdDiscoverySession.tick() }
                 runCatching { ObdFreeFallbackResolver.poll() }
                 publish()
@@ -93,21 +82,18 @@ object VehicleTelemetryReader {
         }
     }
 
-    // ---------------- 1) CarPropertyManager ----------------
-    private fun num(id: Int, area: Int = 0): Float? = (CarApi.read(id, area) as? Number)?.toFloat()
-        ?.takeIf { !it.isNaN() && !it.isInfinite() }
-
-    private fun pollCarProperty() {
-        num(PERF_VEHICLE_SPEED)?.let { put("speed", kotlin.math.abs(it) * 3.6f, Src.CAR) }
-        val level = num(EV_BATTERY_LEVEL)
-        val cap = num(INFO_EV_BATTERY_CAPACITY)
-        if (level != null && cap != null && cap > 0f) put("battery", (level / cap * 100f).toInt().coerceIn(0, 100), Src.CAR)
-        num(RANGE_REMAINING)?.let { if (it >= 0f) put("range", (it / 1000f).toInt(), Src.CAR) }
-        num(ENV_OUTSIDE_TEMPERATURE)?.let { if (it in -50f..70f) put("outer", it, Src.CAR) }
-        HVAC_AREAS.asSequence().mapNotNull { a -> num(HVAC_TEMPERATURE_CURRENT, a)?.takeIf { it in -40f..80f } }.firstOrNull()
-            ?.let { put("inner", it, Src.CAR) }
-        CarApi.gearName(CarApi.read(GEAR_SELECTION) ?: CarApi.read(CURRENT_GEAR))?.let { put("gear", it, Src.CAR) }
-        num(EV_BATTERY_INSTANTANEOUS_CHARGE_RATE)?.let { put("rate", it / 1_000_000f, Src.CAR) }
+    // ---------------- 1) Üst zolaq ----------------
+    /**
+     * Zavodun üst zolağından oxunanlar ([BarReader]).
+     * Standart maşın kanalı (CarPropertyManager) Q07-də emulyatordur: həmişə «P», 0 km/saat, 25° verir —
+     * oradan heç nə götürülmür, yoxsa launcher yolda da maşını dayanmış sayır.
+     */
+    fun fromBar(r: BarReading) {
+        r.gear?.let { put("gear", it, Src.BAR) }
+        r.speed?.let { put("speed", it.toFloat(), Src.BAR) }
+        r.range?.let { put("range", it, Src.BAR) }
+        r.battery?.let { put("battery", it, Src.BAR) }
+        publish()
     }
 
     // ---------------- 2) Xüsusi imkanlar xidməti ----------------
@@ -176,8 +162,8 @@ object VehicleTelemetryReader {
     private fun put(key: String, value: Any, src: Src) {
         val now = System.currentTimeMillis()
         val old = fields[key]
-        // Təzə CarProperty dəyərini ekran mətni üstələməsin
-        if (src == Src.A11Y && old?.src == Src.CAR && now - old.at < FRESH_MS) return
+        // Təzə zolaq dəyərini başqa ekranın mətni üstələməsin
+        if (src == Src.A11Y && old?.src == Src.BAR && now - old.at < FRESH_MS) return
         fields[key] = Field(value, src, now)
         dirty = true
     }
@@ -189,10 +175,10 @@ object VehicleTelemetryReader {
         val live = fields.values.filter { it.src != Src.CACHE && now - it.at < FRESH_MS }.map { it.src }.toSet()
         val label = when {
             live.isEmpty() -> Src.CACHE.label
-            else -> listOf(Src.CAR, Src.A11Y).filter { it in live }.joinToString(" + ") { it.label }
+            else -> listOf(Src.BAR, Src.A11Y).filter { it in live }.joinToString(" + ") { it.label }
         }
         // Sürət və ötürmə tez dəyişir — köhnə (keş) dəyəri göstərmək yanlış olar, yalnız təzəsi
-        fun fresh(k: String) = fields[k]?.let { it.src != Src.CACHE && now - it.at < FRESH_MS } == true
+        fun fresh(k: String) = fields[k]?.let { it.src != Src.CACHE && now - it.at < LIVE_MS } == true
         // Batareya yavaş dəyişir, amma saatlarla köhnə faiz göstərmək olmaz
         fun recent(k: String) = fields[k]?.let { now - it.at < 10 * 60_000L } == true
         // OBD-siz rejim: öz mənbələrdə olmayan sahələri OBD skanından öyrənilmiş yollarla tamamla

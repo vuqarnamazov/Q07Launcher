@@ -77,6 +77,8 @@ object FactoryBridge {
 
     fun enqueue(activity: Activity, j: FactoryJob) {
         if (!isEnabled(activity)) { _message.value = "Xüsusi imkan xidməti aktiv deyil"; return }
+        // Zavod ekranı öz-özünə yalnız dayanacaqda açılır
+        if (j == FactoryJob.ReadHome && VehicleTelemetryReader.state.value.gear != "P") { _message.value = "Təkər təzyiqi P vəziyyətində oxunur"; return }
         if (queue.any { it == j } || job == j) return
         activityRef = java.lang.ref.WeakReference(activity)
         // eyni idarəetmə üçün köhnə əmri yenisi əvəz edir
@@ -171,6 +173,7 @@ class DriveModeService : AccessibilityService() {
         )
     }
     private val main = Handler(Looper.getMainLooper())
+    private val bar = BarReader(this)
     private var actedAt = 0L
     private var cover: ImageView? = null
     private var navAt = 0L
@@ -180,12 +183,12 @@ class DriveModeService : AccessibilityService() {
     private var adbCheckedAt = 0L
 
     override fun onServiceConnected() {
-        FactoryBridge.service = this; VehicleTelemetryReader.start(applicationContext)
+        FactoryBridge.service = this; VehicleTelemetryReader.start(applicationContext); bar.start()
         // Xidmət təzəcə başladı: qapı/zavod ekranı ön planda qalıbsa Q07-ni geri gətir
         main.postDelayed({ checkCurrentForeground() }, 1500)
     }
     override fun onDestroy() {
-        hideCover(); SidePanel.hide(this); FactoryBridge.service = null; super.onDestroy()
+        bar.stop(); hideCover(); SidePanel.hide(this); FactoryBridge.service = null; super.onDestroy()
     }
     override fun onInterrupt() {}
 

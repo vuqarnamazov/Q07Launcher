@@ -57,10 +57,7 @@ object VehicleEngineController {
         prefs(context).getString(KEY_CUSTOM_ENGINE_PATH, "") ?: ""
 
     /** Cari ötürmə vəziyyəti (P, R, N, D …) — oxunmursa null */
-    fun currentGear(context: Context): String? {
-        runCatching { CarApi.init(context) }
-        return CarApi.gearName(CarApi.read(CarApi.GEAR_SELECTION) ?: CarApi.read(CarApi.CURRENT_GEAR))
-    }
+    fun currentGear(context: Context): String? = VehicleTelemetryReader.state.value.gear
 
     /**
      * Düymənin TƏK basışı: [targetStart] true → işə sal, false → söndür.

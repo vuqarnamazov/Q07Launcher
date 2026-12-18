@@ -131,7 +131,7 @@ private fun Conversation(t: ChatThread) {
     val c = LocalPanel.current
     val car = rememberCar()
     // Klaviatura yalnız dayanacaqda
-    val parked = if (car.gear != null) car.gear == "P" else (car.speed ?: 0) == 0
+    val parked = if (car.gear != null) car.gear == "P" else car.speed == 0
     var writing by remember(t.key) { mutableStateOf(false) }
     val speak = rememberSpeaker()
     val state = rememberLazyListState()

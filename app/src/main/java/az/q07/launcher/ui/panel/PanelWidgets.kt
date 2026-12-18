@@ -340,7 +340,7 @@ private fun TyresWidget(p: Placed) {
         val a = context as? Activity
         // köhnə təzyiq göstərilməsin: yalnız dayanacaqda, 20 dəqiqədən bir yenilənir
         val old = System.currentTimeMillis() - (FactoryBridge.tyres.value?.at ?: 0L) > 20 * 60_000L
-        if (a != null && (gear == null || gear == "P") && old && VehicleQuickControlHelper.isServiceEnabled(a)) FactoryBridge.enqueue(a, FactoryJob.ReadHome)
+        if (a != null && gear == "P" && old && VehicleQuickControlHelper.isServiceEnabled(a)) FactoryBridge.enqueue(a, FactoryJob.ReadHome)
     }
     @Composable fun cell(v: String?, label: String, m: Modifier) = Column(
         m.clip(innerShape).background(c.inner).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center

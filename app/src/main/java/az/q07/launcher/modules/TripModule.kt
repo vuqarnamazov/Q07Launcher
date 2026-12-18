@@ -59,9 +59,12 @@ object TripModule : LauncherModule {
     internal var last by mutableStateOf<Location?>(null)
         private set
 
+    private val lost = android.os.Handler(Looper.getMainLooper())
     private val listener = object : LocationListener {
         override fun onLocationChanged(loc: Location) {
             hasFix = true
+            // Siqnal itəndə (tunel, qaraj) köhnə sürət ekranda qalmasın
+            lost.removeCallbacksAndMessages(null); lost.postDelayed({ hasFix = false }, 6000)
             speedKmh = if (loc.hasSpeed()) loc.speed * 3.6 else 0.0
             if (speedKmh > maxKmh) maxKmh = speedKmh
             if (loc.hasBearing() && speedKmh > 3) bearing = loc.bearing
